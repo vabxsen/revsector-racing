@@ -1,0 +1,67 @@
+import type { CameraMode } from '../../config/camera';
+import type { MenuHost } from '../../input/menuInput';
+import type { Reward } from '../../config/career';
+import type { Setup } from '../../settings';
+import { button } from '../controls';
+import { el } from '../dom';
+import { carScreen } from './car';
+import { careerScreen } from './career';
+import type { CareerTab } from './career';
+import { customScreen } from './custom';
+import { creditsScreen } from './credits';
+import { lookScreen } from './look';
+import { mapScreen } from './map';
+import { menuScreen } from './menu';
+import type { HubTab } from './menu';
+import { pauseScreen } from './pause';
+import { resultsScreen } from './results';
+import { setGroup, settingsScreen } from './settings';
+import { setupScreen } from './setup';
+import { titleScreen } from './title';
+import type { Group, Page, ResultData, ScreenHost, ScreenName } from './types';
+
+export const CAMERAS: readonly (readonly [CameraMode, string])[] = [['chase', 'Chase'], ['close', 'Close'], ['bonnet', 'Bonnet'], ['cockpit', 'Cockpit']];
+export type { ScreenHost, ScreenName, ResultData, Stage } from './types';
+
+/** Owns the open screen, the way back and the pending race setup. */
+export class Screens implements Pick<MenuHost, 'root' | 'back' | 'step' | 'turn' | 'quick'> {
+  readonly root = el('div', { class: 'screens' }); current: ScreenName = 'none';
+  /** Choices being edited in Race Setup. Null means nothing is pending. */
+  draft: Setup | null = null;
+  /** Open ring of the main menu, and where each ring was left. */
+  tab: HubTab = 'drive'; readonly left: Partial<Record<HubTab, string>> = {}; careerTab: CareerTab = 'challenges'; pausedAt = 'Resume';
+  /** Reward to put on the car when Customise opens. */
+  tryOn: Reward | null = null;
+  private page: Page | null = null; private parent: ScreenName = 'menu'; private readonly focus = new Map<ScreenName, string>(); private closeDialog: (() => void) | null = null;
+  constructor(readonly host: ScreenHost) {}
+
+  show(name: ScreenName, data?: ResultData | { reason: string }, restore = false): void {
+    const at = document.activeElement as HTMLElement | null; if (at && this.root.contains(at) && at.dataset.id) this.focus.set(this.current, at.dataset.id);
+    this.closeDialog?.(); this.page?.leave?.(); if ((name === 'settings' || name === 'credits') && this.current !== name) this.parent = this.current;
+    if (name === 'title' || name === 'menu' || name === 'none' || name === 'results') this.draft = null; if (name === 'none' || name === 'menu') this.pausedAt = 'Resume'; const from = this.current; this.current = name;
+    const p = this.page = name === 'title' ? titleScreen(this) : name === 'menu' ? menuScreen(this) : name === 'look' ? lookScreen(this) : name === 'custom' ? customScreen(this) : name === 'career' ? careerScreen(this) : name === 'car' ? carScreen(this) : name === 'map' ? mapScreen(this) : name === 'setup' ? setupScreen(this) : name === 'pause' ? pauseScreen(this, data && 'reason' in data ? data.reason : '') : name === 'results' ? resultsScreen(this, data as ResultData) : name === 'settings' ? settingsScreen(this) : name === 'credits' ? creditsScreen(this) : null;
+    if (p && from !== 'none') p.node.classList.add('settle');
+    this.root.replaceChildren(...(p ? [p.node] : [])); if (!p) return; p.ready?.();
+    const id = restore ? this.focus.get(name) : undefined, all = [...this.root.querySelectorAll<HTMLElement>('[data-id]')];
+    ((id && all.find((e) => e.dataset.id === id && e.tabIndex >= 0)) || this.root.querySelector<HTMLElement>('[data-first]'))?.focus({ preventScroll: true });
+  }
+  /** Opens the settings, on one group when it is named. */
+  openSettings(group?: Group): void { if (group) setGroup(group); this.show('settings'); }
+  /** Opens Race Setup on a copy of the saved choices, or on the one being edited. */
+  openSetup(restore = false): void { this.draft ??= this.host.store.setup(); this.show('setup', undefined, restore); }
+  /** Where Car and Map return to. */
+  leaveChild(): void { if (this.draft) this.openSetup(true); else this.show('menu', undefined, true); }
+  closeSub(): void { this.show(this.parent === 'none' ? 'menu' : this.parent, undefined, true); }
+  back(): boolean { if (this.closeDialog) { this.closeDialog(); return true; } if (!this.page?.back) return false; this.page.back(); return true; }
+  sync(): void { this.page?.sync?.(); }
+  step(by: number): void { if (!this.closeDialog) this.page?.step?.(by); }
+  quick(code: string): void { if (!this.closeDialog) this.page?.keys?.[code]?.(); }
+  turn(x: number, y: number): void { if (!this.page?.turns) return; const t = this.host.turn; t.yaw += x; t.pitch = Math.min(0.45, Math.max(-0.1, t.pitch + y)); }
+
+  /** Asks before something is lost. The safe answer has the focus. */
+  ask(title: string, text: string, yes: string, no: string, act: () => void): void {
+    const from = document.activeElement as HTMLElement | null, close = (): void => { this.closeDialog = null; box.remove(); this.root.classList.remove('asking'); for (const c of this.root.children) (c as HTMLElement).inert = false; from?.focus(); };
+    const stay = button(no, close, { first: true }), box = el('div', { class: 'ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title }, el('div', {}, el('h2', {}, title), el('p', {}, text), el('div', { class: 'acts' }, stay, button(yes, () => { close(); act(); }))));
+    for (const c of this.root.children) (c as HTMLElement).inert = true; this.root.classList.add('asking'); this.root.append(box); this.closeDialog = close; stay.focus();
+  }
+}

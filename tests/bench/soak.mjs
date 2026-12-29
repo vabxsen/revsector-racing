@@ -1,0 +1,18 @@
+// Real-time soak with restarts. Usage: node tests/bench/soak.mjs [minutes]   Needs: npm run build:test
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { launch } from '../browser/lib.mjs';
+import { serve } from '../browser/serve.mjs';
+const minutes = Number(process.argv[2] ?? 10), site = await serve('dist-test'), b = await launch('chrome'), page = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(), log = [];
+page.on('console', (m) => { if (['warning', 'error'].includes(m.type())) log.push(m.text()); }); page.on('pageerror', (e) => log.push('pageerror ' + e.message));
+await page.goto(site.url); await page.waitForFunction(() => document.documentElement.dataset.ready === '1'); await page.waitForTimeout(200); await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Race Setup' }).click(); await page.getByRole('radio', { name: 'Cruise' }).click(); await page.getByRole('radio', { name: 'Dense' }).click(); await page.getByRole('button', { name: 'Drive' }).click(); await page.waitForTimeout(600);
+await page.evaluate(() => { const g = window.__vr.game, t = g.tick.bind(g); window.frames = []; g.tick = (i) => { if (g.phase === 'running') { g.autopilot.drive(1 / 120, g.player, g.s, g.d, g.traffic, 60, i); if (g.autopilot.wedged) { g.recover(); g.autopilot.reset(); } } t(i); }; let l = performance.now(); const f = (n) => { window.frames.push(n - l); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f); });
+const cdp = await page.context().newCDPSession(page); await cdp.send('Performance.enable'); const rows = [], t0 = Date.now(); let restarts = 0;
+while (Date.now() - t0 < minutes * 60000) {
+  await page.waitForTimeout(28000); await page.keyboard.press('KeyC');
+  const s = await page.evaluate(() => { const V = window.__vr, g = V.game, i = V.view.renderer.info, f = window.frames.splice(0).sort((a, b) => a - b); return { car: g.player.spec.id, km: +(g.progress / 1000).toFixed(1), bodies: g.physics.world.bodies.len(), colliders: g.physics.world.colliders.len(), audioNodes: V.audio.nodes, impactsLive: V.audio.impactsLive, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs.length, scale: V.view.stats.scale, fps: +(1000 * f.length / f.reduce((a, b) => a + b, 0)).toFixed(0), p99: +f[Math.floor(f.length * 0.99)].toFixed(1), max: +f.at(-1).toFixed(0) }; });
+  await cdp.send('HeapProfiler.collectGarbage'); const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+  rows.push({ s: Math.round((Date.now() - t0) / 1000), heapMB: +(m.JSHeapUsedSize / 1e6).toFixed(1), listeners: m.JSEventListeners, dom: m.Nodes, ...s }); console.log(JSON.stringify(rows.at(-1)));
+  if (rows.length % 3 === 0) { await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'End run' }).click(); await page.getByRole('button', { name: 'Main menu' }).click(); await page.getByRole('button', { name: 'Race Setup' }).waitFor(); await page.waitForTimeout(500); // Every restart takes the next car, so swapping is part of the soak.
+    restarts++; await page.getByRole('button', { name: 'Change Car', exact: true }).click(); await page.locator(`[data-id="${['BMW M4', 'M5 E39', 'M5 E60', 'Countach', '33 Stradale', 'M5 F90', '911 Carrera 4S', '911 Turbo 1975'][restarts % 8]}"]`).click(); await page.waitForTimeout(1500); await page.getByRole('button', { name: 'Cruise' }).click(); await page.waitForTimeout(800); }
+}
+mkdirSync('test-results', { recursive: true }); writeFileSync('test-results/soak.json', JSON.stringify({ minutes, restarts, warnings: log, rows }, null, 1)); console.log('restarts', restarts, 'warnings', log.length, log.slice(0, 3).join(' | ')); await b.close(); site.close();

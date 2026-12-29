@@ -1,0 +1,25 @@
+node_modules/
+dist/
+dist-test/
+dist-share/
+release/
+test-results/
+screenshots/
+art-source/
+backup/
+design/
+.claude/
+.env*
+*.log
+
+# Car models that may not be shared: non-commercial licences, or an unclear origin. See ASSETS.md.
+public/assets/countach*
+public/assets/e39*
+public/assets/e60*
+public/assets/f90*
+public/assets/stradale*
+public/licences/PRIVATE-CARS.txt
+
+# The original brief this project started from
+START-HERE.txt
+Vesper-Run-Prompt.md

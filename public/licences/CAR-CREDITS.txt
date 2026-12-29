@@ -1,0 +1,29 @@
+Car models in RevSector
+========================
+
+1. BMW M4 Competition M Package
+   See M4-CREDITS.txt. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0).
+
+2. "(FREE) Porsche 911 Carrera 4S" by Karol Miklas
+   Creator:  https://sketchfab.com/karolmiklas
+   Source:   https://sketchfab.com/3d-models/free-porsche-911-carrera-4s-d01b254483794de3819786d93e0e1ebf
+   Licence:  Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)
+             https://creativecommons.org/licenses/by-sa/4.0/
+   Files:    assets/carrera4s.glb, assets/carrera4s-traffic.glb
+   These two files are changed versions of the original and are offered under the same licence, CC BY-SA 4.0.
+
+3. "FREE 1975 Porsche 911 (930) Turbo" by Lionsharp Studios
+   Creator:  https://sketchfab.com/lionsharp
+   Source:   https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e
+   Licence:  Creative Commons Attribution 4.0 (CC BY 4.0)
+             https://creativecommons.org/licenses/by/4.0/
+   Files:    assets/turbo930.glb, assets/turbo930-traffic.glb
+
+Changes made to models 2 and 3 for this game:
+rescaled to the real wheelbase, turned to face -Z, front wheels straightened, wheels and calipers separated,
+meshes merged by material and simplified, lacquer shell and ground shadow removed, number plates replaced with
+fictional ones, textures re-encoded, files compressed. The game applies its own paint, glass and lamp materials.
+The -traffic files are much simplified versions with flat colours.
+
+BMW and M are trademarks of BMW AG. Porsche, 911 and Carrera are trademarks of Dr. Ing. h.c. F. Porsche AG.
+This game is not affiliated with or endorsed by either company, or by the creators named above.

@@ -1,0 +1,9 @@
+// Runs the in-game 60-second benchmark without a visible window, because Chrome slows down windows that are covered. Usage: node tests/bench/benchmark.mjs [chrome|msedge] [width] [height] [low|medium|high] [any car name from the menu]
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { launch, push } from '../browser/lib.mjs';
+import { serve } from '../browser/serve.mjs';
+const [channel = 'chrome', w = '1920', h = '1080', quality = 'high', car = 'BMW M4'] = process.argv.slice(2), site = await serve('dist'), b = await launch(channel);
+const page = await (await b.newContext({ viewport: { width: +w, height: +h }, deviceScaleFactor: 1 })).newPage(); let out; page.on('console', (m) => { if (m.text().startsWith('benchmark ')) out = JSON.parse(m.text().slice(10)); });
+await page.goto(site.url); await page.waitForFunction(() => document.documentElement.dataset.ready === '1'); await page.waitForTimeout(200); await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Change Car' }).click(); await page.locator(`[data-id="${car}"]`).click(); await page.waitForTimeout(2500); await push(page, 'Graphics'); await page.getByRole('radio', { name: quality, exact: false }).first().click(); await page.getByRole('button', { name: 'Run 60-second benchmark' }).click();
+for (let i = 0; i < 90 && !out; i++) await page.waitForTimeout(1000);
+mkdirSync('test-results', { recursive: true }); await page.waitForTimeout(500); await page.screenshot({ path: 'test-results/benchmark-report.jpg', type: 'jpeg', quality: 85 }); const file = `test-results/benchmark-${channel}-${w}x${h}-${quality}${car === 'BMW M4' ? '' : '-' + car.replaceAll(' ', '-').toLowerCase()}.json`; writeFileSync(file, JSON.stringify(out, null, 2)); console.log(file); console.log(JSON.stringify(out, null, 1)); await b.close(); site.close();

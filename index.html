@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>%GAME%</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23170508'/%3E%3Cpath d='M6 21 13 9h2l-3 12zM26 21 19 9h-2l3 12z' fill='%23f4efe6'/%3E%3Cpath d='M15 21h2v-4h-2z' fill='%23ff3b2c'/%3E%3C/svg%3E">
+</head>
+<body>
+  <canvas id="stage" aria-label="%GAME% game view"></canvas>
+  <div id="ui"></div>
+  <script>
+    if (location.protocol === 'file:') document.getElementById('ui').innerHTML = '<main style="position:fixed;inset:0;padding:12vh 8vw;background:#090c10;color:#f4f3ee;font:16px/1.6 system-ui,sans-serif"><h2>%GAME% needs a local web server</h2><p>Browsers block 3D games opened straight from a folder. Open a terminal in this folder and run either command, then visit the address it prints.</p><p><code>npx --yes serve .</code></p><p><code>python -m http.server 8080</code></p></main>';
+  </script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
