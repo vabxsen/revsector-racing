@@ -43,9 +43,36 @@ vec3 vrSky(vec3 dir,float time){
 vec3 vrHaze(vec3 dir,float time){ return vrSky(normalize(vec3(dir.x,.018,dir.z)),time)*(time>1.5?.94:.86); }
 `;
 
+/** Sunlight with its two shadow maps: sharp near the player, long down the road, gone in the far distance. */
+const SUN_LIGHT = /* glsl */ `
+#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+{
+  DirectionalLight sun = directionalLights[ 0 ]; getDirectionalLightInfo( sun, directLight );
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
+  if ( directLight.visible && receiveShadow ) directLight.color *= vrSun();
+  #endif
+  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+}
+#endif
+`;
+const SUN_SHADOW = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
+float vrSun(){
+  if(directionalLightShadows[0].shadowIntensity<=0.) return 1.;
+  vec2 a=abs(vDirectionalShadowCoord[0].xy-.5)*2., b=abs(vDirectionalShadowCoord[1].xy-.5)*2.;
+  float k=smoothstep(.8,.96,max(a.x,a.y)), gone=smoothstep(.8,.98,max(b.x,b.y)), s=1.;
+  if(k<1.) s=getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,directionalLightShadows[0].shadowIntensity,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,vDirectionalShadowCoord[0]);
+  if(k>0.&&gone<1.) s=mix(s,mix(getShadow(directionalShadowMap[1],directionalLightShadows[1].shadowMapSize,directionalLightShadows[1].shadowIntensity,directionalLightShadows[1].shadowBias,directionalLightShadows[1].shadowRadius,vDirectionalShadowCoord[1]),1.,gone),k); else if(k>0.) s=mix(s,1.,k);
+  return s;
+}
+#endif
+`;
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/#if \( NUM_DIR_LIGHTS > 0 \)[\s\S]*?#pragma unroll_loop_end\s*#endif/, SUN_LIGHT);
+
 /** Makes fog take the colour of the sky behind it, for every built-in material. The fog colour's green channel carries the time of day. */
 export function installHaze(): void {
   const C = THREE.ShaderChunk as Record<string, string>;
+  C.lights_fragment_begin = LIGHTS; C.shadowmap_pars_fragment += SUN_SHADOW;
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vVrView;\n#endif';
   C.fog_vertex = '#ifdef USE_FOG\n vVrView=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif';
   C.fog_pars_fragment = `#ifdef USE_FOG\n uniform vec3 fogColor; uniform float fogDensity; varying vec3 vVrView;\n${SKY}\n#endif`;
@@ -155,7 +182,7 @@ const VERTEX_MAIN = {
 };
 
 /** Removes pooled point lights from a material that already receives every lamp analytically. */
-const LIGHTS_NO_POINTS = THREE.ShaderChunk.lights_fragment_begin.replace(/#if \( NUM_POINT_LIGHTS > 0 \)[\s\S]*?#pragma unroll_loop_end\s*#endif/, '');
+const LIGHTS_NO_POINTS = LIGHTS.replace(/#if \( NUM_POINT_LIGHTS > 0 \)[\s\S]*?#pragma unroll_loop_end\s*#endif/, '');
 
 export interface RoadPatch { key: string; /** Where route coordinates come from. */ space?: 'vertex' | 'instance' | 'hero'; clearcoat?: boolean; defines?: Record<string, string>; pars?: string; vertexPars?: string; vertex?: string; color?: string; rough?: string; metal?: string; normal?: string; emissive?: string; }
 

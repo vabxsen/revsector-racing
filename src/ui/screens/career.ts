@@ -9,7 +9,7 @@ import { DESIGNS } from '../../render/rims';
 import type { Mode } from '../../sim/game';
 import type { Store } from '../../settings';
 import { button, choice, hints } from '../controls';
-import { clock, el, inUnits, km, points, svg, unitName } from '../dom';
+import { clock, easeIn, el, inUnits, km, points, svg, unitName } from '../dom';
 import { icon } from '../icons';
 import type { Screens } from './index';
 import { ASSIST, HOURS, TRAFFIC, TUNES } from './shared';
@@ -73,6 +73,6 @@ export function careerScreen(ui: Screens): Page {
   };
   const slot = el('div', {}), plate = (): void => slot.replaceChildren(levelPlate(store));
   const draw = (focus = ''): void => { body.className = `career-body b-${ui.careerTab}`; body.replaceChildren(...pages[ui.careerTab]()); body.scrollTop = 0; if (focus) [...body.querySelectorAll<HTMLElement>('[data-id]')].find((e) => e.dataset.id === focus)?.focus(); };
-  const tabs = choice('Career', TABS, () => ui.careerTab, (t) => { ui.careerTab = t; draw(); }, { class: 'tabs', role: 'tab' }), out = (): void => { ui.tab = 'career'; ui.show('menu', undefined, true); }; plate(); draw(); tabs.node.querySelector('[aria-selected=true]')?.setAttribute('data-first', '');
+  const tabs = choice('Career', TABS, () => ui.careerTab, (t) => { ui.careerTab = t; draw(); easeIn(body); }, { class: 'tabs', role: 'tab' }), out = (): void => ui.show('menu', undefined, true); plate(); draw(); tabs.node.querySelector('[aria-selected=true]')?.setAttribute('data-first', '');
   return { back: out, step: (by) => { tabs.step(by); tabs.node.querySelector<HTMLElement>('[aria-selected=true]')!.focus(); }, node: el('main', { class: 'page career veil' }, el('header', { class: 'bar-head' }, el('h1', {}, 'Career'), slot), el('div', { class: 'tabbar flat' }, el('kbd', { class: 'p' }, 'LB'), tabs.node, el('kbd', { class: 'p' }, 'RB')), body, el('footer', {}, button('Back', out, { icon: 'back' }), foot, hints(['Esc', 'B', 'Back'], ['', 'LB RB', 'Change tab']))) };
 }

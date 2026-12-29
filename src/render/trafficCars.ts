@@ -15,6 +15,7 @@ import type { Skins } from './carShapes';
 import { HEAVY_AXLES, HEAVY_LAMPS, heavyGeometry, heavySkins, heavyWheel } from './heavyShapes';
 import { roadMatrix } from './builder';
 import { patchRoad, shared } from './glsl';
+import type { LampShadows, SunShadows } from './shadows';
 
 const C = (r: number, g: number, b: number): THREE.Color => new THREE.Color(r, g, b);
 /** Common road-car colours, quiet ones first and most often. Index 0 is the opening silver sedan, 1 the white van. */
@@ -75,7 +76,7 @@ function material(k: Skins): THREE.MeshStandardMaterial {
         else if(vLamp>5.5) totalEmissiveRadiance+=diffuseColor.rgb*2.6*dusk;
       }`,
   }, { on: true });
-  const patched = m.onBeforeCompile;
+  m.shadowSide = THREE.DoubleSide; const patched = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => { patched.call(m, sh, r); Object.assign(sh.uniforms, { uSkin: { value: k.albedo }, uSkinData: { value: k.data }, uLayout: { value: k.layout }, uAxles: { value: k.axles }, uWords: { value: k.words } }); };
   return m;
 }
@@ -121,24 +122,28 @@ function fromModel(gltf: GLTF, kind: VehicleKind, lod: number): THREE.BufferGeom
 const ONCOMING = 34, REACH = 1000, CAP = MAX_TRAFFIC + ONCOMING;
 interface Oncoming { kind: VehicleKind; spec: KindSpec; paint: number; s: number; lane: number; v: number; spin: number; }
 interface Drawn { kind: VehicleKind; spec: KindSpec; paint: number; s: number; d: number; rel: number; spin: number; brake: number; left: number; right: number; /** Drives towards us. */ facing: boolean; }
-interface Batch { mesh: THREE.InstancedMesh; where: THREE.InstancedBufferAttribute; paint: THREE.InstancedBufferAttribute; state: THREE.InstancedBufferAttribute; n: number; }
+interface Batch { /** How many of them, nearest first, reach the sharp shadow map and the long one. */ near: number; cast: number; mesh: THREE.InstancedMesh; where: THREE.InstancedBufferAttribute; paint: THREE.InstancedBufferAttribute; state: THREE.InstancedBufferAttribute; n: number; }
 
-export interface TrafficCars { group: THREE.Group; update(traffic: Traffic, alpha: number, time: number, quality: Quality, hero: { pos: THREE.Vector3; rot: THREE.Quaternion; width: number; length: number }, playerS: number): void; }
+export interface TrafficCars { group: THREE.Group; update(traffic: Traffic, alpha: number, time: number, quality: Quality, hero: { pos: THREE.Vector3; rot: THREE.Quaternion; width: number; length: number; height: number; d: number }, playerS: number, /** The street lamps throw shadows. */ lit: boolean): void; }
 
-export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | null>>): TrafficCars {
+/** Farther away than this a car's shadow falls outside the sharp map, m. */
+const SHARP = 46;
+
+export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | null>>, sun: SunShadows, lamps: LampShadows): TrafficCars {
   const group = new THREE.Group(), kinds = Object.keys(KINDS) as VehicleKind[], plain = material(blankSkins());
   const batch = (g: THREE.BufferGeometry, m: THREE.Material, cap: number, shadow = false): Batch => {
-    const mesh = new THREE.InstancedMesh(g, m, cap); mesh.frustumCulled = false; mesh.castShadow = shadow; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const mesh = new THREE.InstancedMesh(g, m, cap); mesh.frustumCulled = false; mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    let full = 0; mesh.onBeforeShadow = (_r, _o, _c, camera) => { full = mesh.count; mesh.count = Math.min(full, sun.isNear(camera) ? b.near : b.cast); }; mesh.onAfterShadow = () => { mesh.count = full; };
     const attr = (n: string, k: number): THREE.InstancedBufferAttribute => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
-    group.add(mesh); return { mesh, where: attr('aWhere', 4), paint: attr('aPaint', 3), state: attr('aState', 4), n: 0 };
+    group.add(mesh); const b: Batch = { near: 0, cast: 0, mesh, where: attr('aWhere', 4), paint: attr('aPaint', 3), state: attr('aState', 4), n: 0 }; return b;
   };
   const bodies = new Map<string, Batch>(), modelled = new Set<VehicleKind>();
   for (const k of kinds) { const heavy = isHeavy(k), mat = models[k] ? plain : material(heavy ? heavySkins(k) : drawSkins(k as Exclude<VehicleKind, HeavyKind>)); for (const lod of [0, 1, 2] as const) {
     const gltf = models[k], built = !!gltf?.scene.getObjectByName('LOD0'), model = gltf && (built || lod < 2) ? fromModel(gltf, k, lod) : null; if (model && !built) modelled.add(k);
-    bodies.set(k + lod, batch(model ?? (heavy ? heavyGeometry(k, lod) : loftCar.traffic(k as Exclude<VehicleKind, HeavyKind>, lod)), mat, CAP, lod === 0));
+    bodies.set(k + lod, batch(model ?? (heavy ? heavyGeometry(k, lod) : loftCar.traffic(k as Exclude<VehicleKind, HeavyKind>, lod)), mat, CAP, lod < 2));
   } }
   // Two alloy designs and one lorry wheel.
-  const wheels = [batch(loftCar.wheel(10), plain, CAP * 4), batch(loftCar.wheel(5), plain, CAP * 4), batch(heavyWheel(), plain, 160)], FIVE = new Set<VehicleKind>(['suv', 'pickup', 'hatch', 'm4', 'coupe']);
+  const wheels = [batch(loftCar.wheel(10), plain, CAP * 4, true), batch(loftCar.wheel(5), plain, CAP * 4, true), batch(heavyWheel(), plain, 160, true)], FIVE = new Set<VehicleKind>(['suv', 'pickup', 'hatch', 'm4', 'coupe']);
 
   // One soft contact shadow per car, the player included. This grounds everything at dusk.
   const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
@@ -161,17 +166,20 @@ export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | nul
 
   const m = new THREE.Matrix4(), w = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3(), off = new THREE.Vector3(), road = newPose(), rq: Quat = { x: 0, y: 0, z: 0, w: 1 }, spin = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
   const rng = new Rng(2024), commons = (['sedan', 'hatch', 'suv', 'wagon', 'semi', 'taxi', 'van', 'sedan', 'pickup', 'truck', 'hatch', 'coupe', 'suv', 'bus', 'wagon', 'm4', 'semi'] as VehicleKind[]), others: Oncoming[] = Array.from({ length: ONCOMING }, (_, i) => { const kind = commons[i % commons.length]!, spec = KINDS[kind]; return { kind, spec, paint: rng.int(PAINT.length), s: -1, lane: spec.heavy ? 3 - (i % 2) : i % 4, v: 0, spin: 0 }; });
+  /** Everything to draw this frame, nearest first. */ const line: { v: Drawn; m: THREE.Matrix4 }[] = [], spare: THREE.Matrix4[] = [];
   let last = 0, home = -1;
   return {
     group,
-    update(traffic, alpha, time, quality, hero, playerS) {
-      for (const b of bodies.values()) b.n = 0; for (const b of wheels) b.n = 0;
+    update(traffic, alpha, time, quality, hero, playerS, lit) {
+      for (const b of [...bodies.values(), ...wheels]) b.n = b.near = b.cast = 0; for (const l of line) spare.push(l.m); line.length = 0;
       let shades = 0, glows = 0; const dt = Math.min(0.1, Math.max(0, time - last)); last = time;
       const blink = (time * 1.45) % 1 < 0.52 ? 1 : 0;
+      let away = 0, rel = 0; const add = (v: Drawn): void => { line.push({ v, m: (spare.pop() ?? new THREE.Matrix4()).copy(m) }); };
       const put = (b: Batch, matrix: THREE.Matrix4, s: number, d: number, paint: THREE.Color, brake: number, left: number, right: number): void => {
-        const i = b.n++; b.mesh.setMatrixAt(i, matrix); b.where.setXYZW(i, s, d, Math.sin(road.heading), Math.cos(road.heading)); b.paint.setXYZ(i, paint.r, paint.g, paint.b); b.state.setXYZW(i, brake, left, right, 0);
+        const i = b.n++; if (away < SHARP) b.near = b.n; if (rel > -90) b.cast = b.n; b.mesh.setMatrixAt(i, matrix); b.where.setXYZW(i, s, d, Math.sin(road.heading), Math.cos(road.heading)); b.paint.setXYZ(i, paint.r, paint.g, paint.b); b.state.setXYZW(i, brake, left, right, 0);
       };
       const draw = (v: Drawn): void => {
+        away = Math.abs(v.rel); rel = v.rel;
         sampleRoad(v.s, 0, road);
         const paint = paintOf(v.kind, v.paint), heavy = isHeavy(v.kind), dist = Math.abs(v.rel), lod = dist < quality.nearCars ? 0 : dist < quality.midCars ? 1 : 2;
         put(bodies.get(v.kind + lod)!, m, v.s, v.d, paint, v.brake, v.left, v.right);
@@ -184,6 +192,7 @@ export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | nul
           w.compose(off, spin, sc.set(heavy && i > 1 ? 1.25 : 1, spec.wheelRadius, spec.wheelRadius)).premultiply(m); put(tyres, w, v.s, v.d, paint, 0, 0, 0);
         }
         if (dist < 420) { w.compose(off.set(0, 0.03, 0), spin.identity(), sc.set(spec.width * 1.32, 1, spec.length * 1.16)).premultiply(m); shade.setMatrixAt(shades++, w); }
+        if (dist < 120 && lit) lamps.car(m, v.s, v.d, spec, heavy, v.facing);
         const front = v.rel < 0 !== v.facing, z = (front ? -1 : 1) * (spec.length / 2 + 0.05), y = heavy ? HEAVY_LAMPS[v.kind as HeavyKind] : v.kind === 'van' ? 1.03 : SHAPES[v.kind as Exclude<VehicleKind, HeavyKind>].belt.at(-1)![1] - 0.17;
         for (const side of [-1, 1]) {
           off.set(side * (spec.width / 2 - 0.22), front ? 0.7 : y, z).applyMatrix4(m); gp.setXYZ(glows, off.x, off.y, off.z);
@@ -196,7 +205,7 @@ export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | nul
         if (!v.active || v.rel < -330) continue;
         pos.set(v.prev.pos.x, v.prev.pos.y, v.prev.pos.z).lerp(off.set(v.pose.pos.x, v.pose.pos.y, v.pose.pos.z), alpha);
         nlerp(v.prev.rot, v.pose.rot, alpha, rq); q.set(rq.x, rq.y, rq.z, rq.w); m.compose(pos, q, one);
-        draw({ kind: v.kind, spec: v.spec, paint: v.paint, s: v.s, d: v.d, rel: v.rel, spin: v.prev.spin + (v.pose.spin - v.prev.spin) * alpha, brake: v.braking ? 1 : 0, left: (v.signal < 0 || v.hazard > 0) ? blink : 0, right: (v.signal > 0 || v.hazard > 0) ? blink : 0, facing: false });
+        add({ kind: v.kind, spec: v.spec, paint: v.paint, s: v.s, d: v.d, rel: v.rel, spin: v.prev.spin + (v.pose.spin - v.prev.spin) * alpha, brake: v.braking ? 1 : 0, left: (v.signal < 0 || v.hazard > 0) ? blink : 0, right: (v.signal > 0 || v.hazard > 0) ? blink : 0, facing: false });
       }
       // The far carriageway. After a jump the whole stream is laid out again.
       const fresh = home < 0 || Math.abs(deltaS(home, playerS)) > 300; home = playerS;
@@ -206,9 +215,10 @@ export function createTrafficCars(models: Partial<Record<VehicleKind, GLTF | nul
         if (rel < -260) { o.s = wrapS(playerS + REACH + rng.range(-60, 60)); o.lane = o.spec.heavy ? 2 + rng.int(2) : rng.int(4); o.paint = rng.int(PAINT.length); rel = REACH; }
         if (o.s > TUNNEL.start - 6 && o.s < TUNNEL.end + 6) return;
         const d = -OPPOSITE - LANE_CENTERS[o.lane]!; roadMatrix(o.s, d, 0, Math.PI, undefined, m);
-        draw({ kind: o.kind, spec: o.spec, paint: o.paint, s: o.s, d, rel, spin: o.spin, brake: 0, left: 0, right: 0, facing: true });
+        add({ kind: o.kind, spec: o.spec, paint: o.paint, s: o.s, d, rel, spin: o.spin, brake: 0, left: 0, right: 0, facing: true });
       });
-      w.compose(off.set(0, 0.022, 0.1), spin.identity(), sc.set(hero.width * 1.3, 1, hero.length * 1.137)).premultiply(m.compose(hero.pos, hero.rot, one)); shade.setMatrixAt(shades++, w);
+      line.sort((a, b) => Math.abs(a.v.rel) - Math.abs(b.v.rel)); for (const l of line) { m.copy(l.m); draw(l.v); }
+      w.compose(off.set(0, 0.022, 0.1), spin.identity(), sc.set(hero.width * 1.3, 1, hero.length * 1.137)).premultiply(m.compose(hero.pos, hero.rot, one)); shade.setMatrixAt(shades++, w); if (lit) lamps.car(m, playerS, hero.d, hero, false, false); lamps.end();
       for (const b of [...bodies.values(), ...wheels]) { b.mesh.count = b.n; b.mesh.visible = b.n > 0; if (b.n) { b.mesh.instanceMatrix.needsUpdate = b.where.needsUpdate = b.paint.needsUpdate = b.state.needsUpdate = true; } }
       shade.count = shades; shade.instanceMatrix.needsUpdate = true; glowGeo.instanceCount = glows; gp.needsUpdate = gc.needsUpdate = true;
     },

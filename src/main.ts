@@ -30,14 +30,16 @@ import { Loading, fault } from './ui/screens/fault';
 
 async function boot(): Promise<void> {
   const ui = document.querySelector<HTMLElement>('#ui')!, canvas = document.querySelector<HTMLCanvasElement>('#stage')!;
-  const store = new Store(), s = store.settings, shade = el('div', { class: 'shade on' }), loading = new Loading(5); ui.append(shade, loading.root);
+  const store = new Store(), s = store.settings, shade = el('div', { class: 'shade on' }), loading = new Loading(5); document.documentElement.classList.toggle('calm', s.reducedMotion); ui.append(shade, loading.root);
+  // The name shows from the first moment: starting the graphics keeps the page busy for a while.
+  await Promise.race([document.fonts.load('900 1em Archivo', 'RevSector'), new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined); await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 30)));
   let view: View;
   try { view = new View(canvas, s); view.looks = (id) => store.look(id); } catch (e) {
     console.error(e); ui.replaceChildren(fault(`${GAME.name} needs WebGL 2`, e instanceof WebGLUnavailable ? 'This browser could not start 3D graphics.' : 'The graphics driver refused to start.', ['Use a current version of Chrome or Edge.', 'In the browser settings, under System, turn on graphics acceleration, then relaunch.', 'Update your graphics driver if that does not help.'])); return;
   }
   const audio = new GameAudio();
   const parts = [initPhysics(), view.load(s.car), audio.prepare(CARS[s.car].voice.engine)] as const; for (const p of parts) p.catch(() => undefined);
-  await loading.step('Starting the physics', parts[0]); await loading.step(`Loading the ${CARS[s.car].name} and the road`, parts[1]); await loading.step('Preparing the sound', parts[2]); performance.mark('loaded');
+  await loading.step('Starting the physics', parts[0]); await loading.step(`Loading the ${CARS[s.car].name} and the road`, parts[1]); await loading.step('Preparing the sound', parts[2]); audio.open(); performance.mark('loaded');
   let seed = Math.floor(Math.random() * 1e6);
   const game = new Game({ mode: s.mode, density: 'normal', assist: s.assist, seed, car: s.car }), loop = new FixedLoop(), controls = new Controls(), hud = new Hud(), splits = new SplitClock(); controls.keys = store.keys;
   /** Counts the run in progress, and what this session has earned so far. */
@@ -55,7 +57,7 @@ async function boot(): Promise<void> {
   const sync = (): void => { controls.driving = live(); audio.duck(paused); hud.root.classList.toggle('off', paused); if (paused || game.phase !== 'running') controls.release(); };
   const apply = (): void => { view.apply({ ...s, dynamic: s.dynamic && !bench.active }); hud.apply(s); document.documentElement.classList.toggle('calm', s.reducedMotion); view.rig.mode = s.camera; controls.sensitivity = s.sensitivity; controls.deadZone = s.deadZone; audio.setLevels(s); store.save(); };
   /** Changes scene behind a short fade. The slow parts of the change happen while the screen is dark. */
-  const cut = (f: () => void): void => { shade.classList.add('on'); setTimeout(() => { f(); setTimeout(() => shade.classList.remove('on'), 60); }, s.reducedMotion ? 0 : 100); };
+  const cut = (f: () => void): void => { shade.classList.add('on'); setTimeout(() => { f(); setTimeout(() => shade.classList.remove('on'), 60); }, s.reducedMotion ? 0 : 170); };
   /** The model and the engine sound of a car. */
   const ready = (id: typeof s.car): Promise<unknown> => view.loadCar(id);
   const driveHint = (): string => { const k = store.keys, n = (x: 'throttle' | 'brake' | 'left' | 'right' | 'camera'): string => keyName(k[x][0]!); return document.documentElement.dataset.input === 'pad' ? 'Right trigger to accelerate, left stick to steer' : `${n('throttle')} accelerate, ${n('brake')} brake, ${n('left')} ${n('right')} steer, ${n('camera')} camera`; };
@@ -87,7 +89,7 @@ async function boot(): Promise<void> {
   const screens: Screens = new Screens({ store, controls, stage, turn: view.rig.turn, roll: (a) => { view.roll = a; }, tick: () => audio.ui('focus'), dress: (id, look) => view.dress(id, look), partsOf: (id) => view.partsOf(id), photograph, progress, changed: apply, relight: (time) => view.apply({ ...view.settings, time }), start, resume, menu, end, benchmark, missing: () => view.missing, running: () => game.phase === 'running' });
   const back = (): void => { if (screens.back()) audio.ui('back'); };
   const input = new MenuInput(controls, { root: screens.root, active: () => !live() && !bench.active && !starting, back, step: (by) => screens.step(by), turn: (x, y) => screens.turn(x, y), quick: (code) => screens.quick(code), sound: (k) => { audio.unlock(); audio.ui(k); } });
-  const diagnostics = new Diagnostics(benchmark); ui.prepend(hud.root, screens.root, diagnostics.root);
+  const diagnostics = new Diagnostics(benchmark); ui.prepend(hud.root, shade, screens.root, diagnostics.root);
 
   const act = (a: Action): void => {
     if (a === 'diagnostics') diagnostics.toggle();
@@ -134,7 +136,7 @@ async function boot(): Promise<void> {
       if (game.phase === 'running' && !bench.active) {
         held = game.player.speed < 1.2 && controls.drive.throttle > 0.5 ? held + dt : 0;
         if (held > 2) { held = 0; hud.announce(`Press ${document.documentElement.dataset.input === 'pad' ? 'X' : keyName(store.keys.recover[0]!)} to get back on the road`); }
-        if (s.mode === 'sprint') splits.add(game.progress, game.time + game.penalty); hud.update(game, dt, store.best()); joints(); spans();
+        if (s.mode === 'sprint') splits.add(game.progress, game.time + game.penalty); hud.update(game, dt, store.best(), controls.drive); joints(); spans();
         log.sample(dt, { speed: game.player.speed, progress: game.progress, score: game.scorer.score, cutup: s.mode === 'cutup', night: s.time === 'night', out: game.downed > 0 }); checkAt += dt; if (checkAt > 0.5) check();
       }
     }
@@ -143,8 +145,8 @@ async function boot(): Promise<void> {
     if (bench.active) bench.frame(dt, cpu, loop.dropped);
     diagnostics.update(now, dt, cpu, steps, loop.dropped, game, view, audio.nodes); requestAnimationFrame(frame);
   };
-  game.park(s.car, PARKED.s, PARKED.d); view.shot = 'hero'; apply(); await loading.step('Preparing the graphics', view.warm()); performance.mark('compiled'); if (store.needsPhoto(s.car)) photograph(); await loading.step('Drawing the first frame', new Promise<void>((r) => requestAnimationFrame(() => { view.exercise(game, TUNNEL.start + 200, WHEEL_SPOT, 4); r(); })).then(() => hud.warm(game, store.best(), store.career, log.tally))); performance.mark('exercised');
+  game.park(s.car, PARKED.s, PARKED.d); view.shot = 'hero'; apply(); await loading.step('Preparing the graphics', view.warm()); performance.mark('compiled'); if (store.needsPhoto(s.car)) photograph(); await loading.step('Drawing the first frame', new Promise<void>((r) => requestAnimationFrame(() => { view.exercise(game, TUNNEL.start + 200, WHEEL_SPOT, 4); r(); })).then(() => Promise.all([hud.warm(game, store.best(), store.career, log.tally), screens.warm()]))); performance.mark('exercised');
   if (__HOOKS__) { const { installHooks } = await import('./diagnostics/hooks'); installHooks({ game, view, audio, controls, setPaused: (p) => { paused = p; }, frame: () => { alpha = 1; draw(0, 1 / 60); } }); }
-  screens.show('title'); last = performance.now(); requestAnimationFrame((t) => { last = t; frame(t); shade.classList.remove('on'); loading.root.remove(); document.documentElement.dataset.ready = '1'; });
+  screens.show('title'); last = performance.now(); requestAnimationFrame((t) => { last = t; frame(t); shade.classList.remove('on'); view.rig.intro = 1; loading.open(s.reducedMotion); document.documentElement.dataset.ready = '1'; });
 }
 boot().catch((e: unknown) => { console.error(e); document.querySelector('#ui')!.replaceChildren(fault(`${GAME.name} could not start`, e instanceof Error ? e.message : String(e), ['Reload the page.', 'If it keeps happening, check that every file in the assets folder was uploaded.'])); });

@@ -38,6 +38,8 @@ export class CameraRig {
   private frame: Frame = { ...SHOTS.hero }; private framed = false;
   /** Turning the car over in the inspection view, radians. */
   readonly turn = { yaw: 0, pitch: 0 };
+  /** 1 when the first picture opens, then down to 0 while the camera swings in to its place. */
+  intro = 0;
   snap(): void { this.ready = false; }
   /** The wall of air off a car passed close by: a push away from it. */
   gust(side: number, closing: number, gap: number): void { this.sideV -= side * clamp(closing / 22, 0.2, 1.4) * clamp(1.25 - gap * 0.5, 0.15, 1) * CAMERA.push * 11; }
@@ -54,8 +56,9 @@ export class CameraRig {
     const turn = TURNS.has(shot) ? this.turn : ZERO, wide = cam.aspect, narrow = shot === 'ring' ? 1 : Math.max(1, 1.7 / wide);
     c.yaw += wrap(w.yaw + turn.yaw - c.yaw) * k; c.height += (w.height + turn.pitch * 4 - c.height) * k; c.dist += (w.dist * narrow - c.dist) * k;
     for (const n of ['aim', 'fov', 'x', 'y', 'along'] as const) c[n] += (w[n] - c[n]) * k;
-    const a = c.yaw + (calm || shot === 'ring' || TURNS.has(shot) ? 0 : Math.sin(this.time * 0.13) * 0.045), h = Math.sqrt(Math.max(1, c.dist ** 2 - c.height ** 2));
-    eye.set(Math.sin(a) * h, c.height - 0.5, Math.cos(a) * h + c.along).applyQuaternion(rot).add(pos); target.set(0, c.aim - 0.5, c.along).applyQuaternion(rot).add(pos);
+    this.intro = calm ? 0 : Math.max(0, this.intro - dt / 2.8); const far = this.intro ** 3, dist = c.dist * (1 + 0.6 * far), rise = c.height + far * 1.5;
+    const a = c.yaw - far * 1.15 + (calm || shot === 'ring' || TURNS.has(shot) ? 0 : Math.sin(this.time * 0.13) * 0.045), h = Math.sqrt(Math.max(1, dist ** 2 - rise ** 2));
+    eye.set(Math.sin(a) * h, rise - 0.5, Math.cos(a) * h + c.along).applyQuaternion(rot).add(pos); target.set(0, c.aim - 0.5, c.along).applyQuaternion(rot).add(pos);
     cam.up.copy(up); cam.position.copy(eye); cam.lookAt(target); cam.fov = c.fov;
     // Sliding the picture keeps the perspective of the car the same wherever it stands on screen.
     cam.setViewOffset(1000 * wide, 1000, -c.x * 1000 * Math.min(wide, 1.78), -c.y * 1000, 1000 * wide, 1000); cam.updateMatrixWorld();
@@ -113,8 +116,8 @@ export class CameraRig {
       const c = CAMERA[mode], dir = this.lookBack ? this.yaw + Math.PI : this.yaw, low = clamp(speed / 85, 0, 1) * fx;
       f.set(Math.sin(dir), 0, -Math.cos(dir));
       const slope = (this.lookBack ? -1 : 1) * Math.tan(this.pitch), dist = c.distance + this.car.body.tailZ - CARS.m4.body.tailZ + this.pull - low * CAMERA.closeIn[mode];
-      eye.copy(pos).addScaledVector(f, -dist); eye.y += c.height - low * CAMERA.sink + (this.car.body.height - CARS.m4.body.height) * 0.6 - 0.5 - slope * dist + this.head.y * 1.6;
-      target.copy(pos).addScaledVector(f, 9); target.y += c.aim - 0.5 + slope * 9 + 0.12;
+      eye.copy(pos).addScaledVector(f, -dist); eye.y += c.height - low * CAMERA.sink[mode] + (this.car.body.height - CARS.m4.body.height) * 0.6 - 0.5 - slope * dist + this.head.y * 1.6;
+      target.copy(pos).addScaledVector(f, c.ahead); target.y += c.aim - 0.5 + slope * c.ahead + 0.12;
       eye.x += Math.cos(dir) * (sx - felt.lat * 0.011 * calm); eye.z += Math.sin(dir) * (sx - felt.lat * 0.011 * calm); eye.y += sy;
       // Stay inside the barriers and above the road.
       project(eye.x, eye.z, s, proj); const lim = EDGE - 0.3;

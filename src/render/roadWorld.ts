@@ -103,14 +103,14 @@ export function createRoadWorld3D(road: SurfaceMaps, wall: SurfaceMaps, quality:
   for (let i = 0; i < COUNT; i++) {
     const s0 = i * SECTION, s1 = s0 + SECTION;
     const near: THREE.Mesh[] = [], far: THREE.Mesh[] = [];
-    const add = (b: RoadBuilder, m: THREE.Material, list: THREE.Mesh[], receive = false): void => {
+    const add = (b: RoadBuilder, m: THREE.Material, list: THREE.Mesh[], cast = true): void => {
       if (b.empty) return;
-      const mesh = new THREE.Mesh(b.build(), m); mesh.receiveShadow = receive; mesh.matrixAutoUpdate = false; group.add(mesh); list.push(mesh);
+      const mesh = new THREE.Mesh(b.build(), m); mesh.receiveShadow = true; mesh.castShadow = cast; mesh.matrixAutoUpdate = false; group.add(mesh); list.push(mesh);
     };
     const surface = new RoadBuilder(false);
     surface.sweep([[-EDGE - 0.02, 0], [-3.65, 0], [3.65, 0], [EDGE + 0.02, 0]], s0, s1, 5);
     for (const [a, b] of [[s0, Math.min(s1, TUNNEL.start)], [Math.max(s0, TUNNEL.end), s1]] as const) if (b > a && !(a >= TUNNEL.start && b <= TUNNEL.end)) surface.sweep([[FAR - 0.02, 0], [-OPPOSITE - 3.65, 0], [-OPPOSITE + 3.65, 0], [EDGE - OPPOSITE + 0.02, 0]], a, b, 10);
-    add(surface, roadMat, far, true);
+    add(surface, roadMat, far, false);
     const walls = new RoadBuilder(false), parts = new RoadBuilder(), tiles = new RoadBuilder(false);
     // Portals fall inside a section, so those sections are built in two halves.
     const cuts = [s0, ...[TUNNEL.start, TUNNEL.end].filter((t) => t > s0 && t < s1), s1];
@@ -118,11 +118,13 @@ export function createRoadWorld3D(road: SurfaceMaps, wall: SurfaceMaps, quality:
     add(walls, wallMat, far); add(tiles, tileMat, far); add(parts, partMat, near);
     for (let k = 0; k + 1 < cuts.length; k++) {
       const land = buildLand(cuts[k]!, cuts[k + 1]!); if (!land) continue;
-      const mesh = new THREE.Mesh(land, landMat); mesh.matrixAutoUpdate = false; group.add(mesh); far.push(mesh); }
+      const mesh = new THREE.Mesh(land, landMat); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; group.add(mesh); far.push(mesh); }
     sections.push({ near, far });
   }
   const scenery: { mesh: THREE.Object3D; s: number; reach: number }[] = [...createBuildings(), ...createContainers(partMat), ...createSigns(), ...createTrees()];
-  for (const e of scenery) group.add(e.mesh);
+  for (const e of scenery) { group.add(e.mesh); e.mesh.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true; }); }
+  // Walls are open shells, so both of their sides must stop the light.
+  for (const m of [wallMat, tileMat]) m.shadowSide = THREE.DoubleSide;
   group.add(createDistantBridge());
 
   return {

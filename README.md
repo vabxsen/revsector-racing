@@ -6,7 +6,7 @@ A 3D highway racing game for desktop browsers. Cut through traffic at 200 km/h a
 
 | Main menu | Pause |
 | --- | --- |
-| ![The main menu, names on a ring around the car's front wheel](docs/menu.jpg) | ![The pause screen over the frozen road](docs/pause.jpg) |
+| ![The main menu, a list beside a lit arc around the car's front wheel](docs/menu.jpg) | ![The pause screen over the frozen road](docs/pause.jpg) |
 
 **Three cars come with this repository:** the BMW M4 Competition, Porsche 911 Carrera 4S and Porsche 911 Turbo (930). The code also knows five more, but their models may not be shared, so they are not here. The game, its builds and its tests notice that and leave them out.
 
@@ -27,7 +27,7 @@ Needs Node 22.12 or newer, and a current Chrome or Edge. Run these in PowerShell
 
 ## Cars
 
-Press **C** in the main menu, or open **Garage** and then **Change Car**. Every car comes stock or with a street tune (more power, sticky tyres, firmer springs, downforce). Times are measured in the game's own physics, not brochure figures, and checked by a test.
+Press **C** in the main menu, or open **Garage**, and click a car. Every car comes stock or with a street tune (more power, sticky tyres, firmer springs, downforce). Times are measured in the game's own physics, not brochure figures, and checked by a test.
 
 | Car | Engine | Stock 0-100, top | Street 0-100, top | In this repository |
 | --- | --- | --- | --- | --- |
@@ -55,11 +55,11 @@ Only the chosen car's full model is loaded. All of them except the M4 also appea
 | Recover to the road | R (5 second penalty in Sprint) | X |
 | Pause | Esc | Start |
 | Mute, diagnostics | M, F3 | |
-| Turn the main menu | Up and down, or the mouse wheel | D-pad or left stick |
+| Choose in the main menu | Up and down, the mouse wheel, or point and click | D-pad or left stick |
 | Change car, Race Setup in the main menu | C, R | Y, X |
 | Move in other menus | Arrow keys | D-pad or left stick |
 | Confirm, go back | Enter, Esc | A, B |
-| Next menu or settings group | Arrow keys | LB, RB |
+| Next tab, or stock and street tune in the garage | Arrow keys | LB, RB |
 
 Driving keys can be changed in Settings, under Controls. Gamepad buttons are fixed. Only pads that the browser reports in its standard layout are used.
 
@@ -120,7 +120,10 @@ Tuning is in `src/config/`: cars, vehicle, traffic, scoring, camera, graphics an
 - **Name:** `src/config/game.ts`. The page title and every screen read it from there.
 - **Colours, type, corners and timing:** `src/ui/tokens.css`. `--r1` to `--r3` set how round small, middle and large panels are. Shared buttons, sliders and choices are in `src/ui/controls.ts`, and each screen has its own file in `src/ui/screens/`.
 - **Routes:** `src/config/routes.ts` lists what the Map screen offers. Only one route exists. A second one also needs its own centreline, scenery, traffic checks and a way to choose it on the Map screen.
-- **Wheel menu:** the names and what they open are in `src/ui/screens/menu.ts`, the turning ring and its lamp in `src/ui/ring.ts`. `RING` in `src/render/camera.ts` sets where the wheel stands and how large it is, for every car.
+- **Main menu:** the names and what they open are in `src/ui/screens/menu.ts`, the list and its lit arc in `src/ui/arc.ts`. `RING` in `src/render/camera.ts` sets where the wheel stands and how large it is, for every car.
+- **Speedometer:** `src/ui/tacho.ts` draws the rev scale and the pedal bars, `src/ui/hud.ts` holds the rest of the driving display.
+- **Shadows:** `src/render/shadows.ts`. `SHADOWS` in `src/config/graphics.ts` sets how sharp each level is and how far it reaches.
+- **Start-up and page changes:** the loading screen is in `src/ui/screens/fault.ts`, the change from page to page in `swap` in `src/ui/screens/index.ts`, and the movements themselves in `src/ui/style.css`. **Reduce motion** in the settings turns them off.
 - **Menu camera:** `SHOTS` in `src/render/camera.ts`.
 - **Driving feel:** `src/sim/player.ts` (suspension, steering, wheels), `src/sim/tyre.ts` (grip), `src/config/cars.ts` (each car and the street tune), `src/config/camera.ts` (how the view reacts).
 - **Sense of speed:** `src/render/speed.ts` (motion blur worked out from the distance of every pixel, and dust in the air), `src/config/camera.ts` (widening, drop, tremble and the push of air), and the roadside in `src/render/roadWorld.ts`. Players can turn it down with **Motion blur**, **Speed effect** and **Camera shake**, or off with **Reduce motion**.

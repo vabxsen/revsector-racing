@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE, SKY, SUN_DIR, shared } from './glsl';
+import { NOISE, SKY, shared } from './glsl';
 
 /** Cloud photograph, see `clouds()` in tools/prepare-assets.mjs. Without it the sky is clear. */
 export const cloudMap: { value: THREE.Texture } = { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) }; cloudMap.value.needsUpdate = true;
@@ -130,15 +130,4 @@ export function createProbes(renderer: THREE.WebGLRenderer, hdr: THREE.DataTextu
   tube.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
   // The targets own the graphics memory, so they are what must be given back.
   return { open: open.texture, tunnel: tunnel.texture, menu: menu.texture, dispose: () => { open.dispose(); tunnel.dispose(); menu.dispose(); } };
-}
-
-/** Cool overhead key. Mostly shapes and shadows rather than bright sunlight. */
-export function createKeyLight(size: number): THREE.DirectionalLight {
-  const l = new THREE.DirectionalLight(new THREE.Color(0.72, 0.80, 1), 0.55);
-  l.position.copy(SUN_DIR).multiplyScalar(14).setY(30);
-  l.castShadow = size > 0;
-  if (size) l.shadow.mapSize.set(size, size);
-  const c = l.shadow.camera; c.left = -13; c.right = 13; c.top = 13; c.bottom = -13; c.near = 5; c.far = 60;
-  l.shadow.bias = -0.0004; l.shadow.normalBias = 0.03; l.shadow.radius = 5; l.shadow.intensity = 0.8;
-  return l;
 }

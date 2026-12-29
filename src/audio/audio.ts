@@ -51,6 +51,12 @@ export class GameAudio {
     }
   }
 
+  private early: AudioContext | null = null; private hall: ConvolverNode | null = null;
+  /** Opens the sound device while loading. That takes about a tenth of a second and would otherwise freeze the first key press. It stays silent until `unlock`. */
+  open(): void {
+    if (this.ctx || this.early || !this.sounds) return;
+    try { const c = this.early = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }), b = c.createBuffer(2, this.sounds.get('left')!.length, RATE); (['left', 'right'] as const).forEach((n, i) => b.copyToChannel(this.sounds!.get(n)! as Float32Array<ArrayBuffer>, i)); this.hall = c.createConvolver(); this.hall.normalize = true; this.hall.buffer = b; } catch { this.early = this.hall = null; }
+  }
   /** Must be called from a click or key press. Safe to call repeatedly. */
   unlock(): void {
     if (!this.ctx) { if (!this.sounds) return; try { this.build(); } catch (e) { console.warn('Audio is unavailable', e); this.ctx = null; return; } }
@@ -69,10 +75,10 @@ export class GameAudio {
   private filter(type: BiquadFilterType, f: number, q: number, to: AudioNode): BiquadFilterNode { const b = this.node(this.ctx!.createBiquadFilter()); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }
 
   private build(): void {
-    const c = this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }), sound = (name: string): Float32Array => this.sounds!.get(name)!;
+    this.open(); const c = this.ctx = this.early ?? new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }), sound = (name: string): Float32Array => this.sounds!.get(name)!;
     const limiter = this.node(c.createDynamicsCompressor()); limiter.threshold.value = -7; limiter.knee.value = 6; limiter.ratio.value = 14; limiter.attack.value = 0.003; limiter.release.value = 0.16; limiter.connect(c.destination);
     this.master = this.gain(0, limiter); this.world = this.gain(this.ducked ? 0 : 1, this.master); this.touch = this.gain(0, this.master);
-    const dry = this.gain(1, this.world), verb = this.node(c.createConvolver()); verb.normalize = true; verb.buffer = this.buffer(sound('left'), sound('right')); verb.connect(this.world);
+    const dry = this.gain(1, this.world), verb = this.node(this.hall ?? c.createConvolver()); if (!verb.buffer) { verb.normalize = true; verb.buffer = this.buffer(sound('left'), sound('right')); } verb.connect(this.world);
     this.wet = this.gain(0, verb);
     const bus = (): GainNode => { const g = this.gain(1, dry); g.connect(this.wet); return g; };
     this.engine = bus(); this.effects = bus(); this.traffics = bus();

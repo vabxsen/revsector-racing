@@ -1,11 +1,11 @@
 import { CARS } from '../../config/cars';
-import type { QualityName } from '../../config/graphics';
+import type { QualityName, ShadowLevel } from '../../config/graphics';
 import { BIND_NAMES, DEFAULT_KEYS, allowed, keyName, rebind } from '../../input/bindings';
 import type { BindName } from '../../input/bindings';
 import { defaults } from '../../settings';
 import type { Settings } from '../../settings';
 import { button, choice, hints, slider, toggle } from '../controls';
-import { el } from '../dom';
+import { easeIn, el } from '../dom';
 import { CAMERAS } from './index';
 import type { Screens } from './index';
 import type { Group, Page } from './types';
@@ -13,7 +13,7 @@ import type { Group, Page } from './types';
 const GROUPS: readonly (readonly [Group, string])[] = [['graphics', 'Graphics'], ['audio', 'Audio'], ['controls', 'Controls'], ['camera', 'Camera'], ['display', 'Display']];
 const KEYS: Record<Group, readonly (keyof Settings)[]> = {
   graphics: ['quality', 'resolution', 'dynamic', 'cap', 'shadows', 'reflections', 'motionBlur'], audio: ['master', 'engine', 'effects', 'traffic', 'interface', 'muted'], controls: ['sensitivity', 'deadZone'],
-  camera: ['camera', 'fov', 'shake', 'speedEffects'], display: ['units', 'hud', 'hudScale', 'map', 'cues', 'goals', 'contrast', 'reducedMotion'],
+  camera: ['camera', 'fov', 'shake', 'speedEffects'], display: ['units', 'hud', 'hudScale', 'cues', 'goals', 'contrast', 'reducedMotion'],
 };
 let open: Group = 'graphics';
 export const setGroup = (g: Group): void => { open = g; };
@@ -30,15 +30,15 @@ export function settingsScreen(ui: Screens): Page {
   type Num = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings]; type Bool = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
   const num = (k: Num, label: string, text: string, min: number, max: number, step: number, show: (v: number) => string): HTMLElement => row(label, text, slider(label, { min, max, step, show }, () => s[k], (v) => put(k, v)));
   const yes = (k: Bool, label: string, text: string): HTMLElement => row(label, text, toggle(label, () => s[k], (v) => put(k, v)));
-  const pick = <K extends 'quality' | 'cap' | 'camera' | 'units' | 'hud' | 'contrast'>(k: K, label: string, text: string, options: readonly (readonly [Settings[K], string])[], get = (): Settings[K] => s[k]): HTMLElement => row(label, text, choice<Settings[K] & string>(label, options, get, (v) => put(k, v)));
+  const pick = <K extends 'quality' | 'shadows' | 'cap' | 'camera' | 'units' | 'hud' | 'contrast'>(k: K, label: string, text: string, options: readonly (readonly [Settings[K], string])[], get = (): Settings[K] => s[k]): HTMLElement => row(label, text, choice<Settings[K] & string>(label, options, get, (v) => put(k, v)));
   const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
   const graphics = (): HTMLElement[] => {
     const full = document.fullscreenEnabled ? toggle('Fullscreen', () => !!document.fullscreenElement, (on) => { void (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => { said.textContent = 'The browser refused to change to fullscreen.'; }).finally(() => { for (const f of syncs) f(); }); }) : null;
-    return [pick('quality', 'Quality', 'Sets sharpness, shadow detail, glow and how far you can see. It never changes how the car drives.', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as readonly (readonly [QualityName, string])[]),
+    return [row('Quality', 'Sets sharpness, glow, shadows and how far you can see. It never changes how the car drives.', choice<QualityName>('Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], () => s.quality, (v) => { s.quality = v; put('shadows', v); for (const f of syncs) f(); })),
       num('resolution', '3D resolution', 'Draws the 3D picture smaller and scales it up. Lower is faster and softer. Text stays sharp.', 0.5, 1, 0.05, pct), yes('dynamic', 'Adjust resolution automatically', 'Lowers the 3D resolution for a moment when frames take too long, and raises it again afterwards.'),
       pick('cap', 'Frame limit', 'Holds the picture to a steady rate. This saves power and heat. Off follows your display.', [['off', 'Off'], ['30', '30'], ['60', '60'], ['120', '120']]),
-      yes('shadows', 'Shadows', 'Shadows under and beside the cars. Low quality never draws them.'), yes('reflections', 'Lamp reflections', 'Street lamps shining on the road and tunnel tiles. Low quality never draws them. The picture may pause briefly when this changes.'),
+      pick('shadows', 'Shadows', 'Real shadows from cars, posts, bridges and buildings. Higher is sharper and reaches farther down the road. Off is the fastest. Choosing a quality sets this too.', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as readonly (readonly [ShadowLevel, string])[]), yes('reflections', 'Lamp reflections', 'Street lamps shining on the road and tunnel tiles. Low quality never draws them. The picture may pause briefly when this changes.'),
       num('motionBlur', 'Motion blur', 'Streaks the road and whatever is close as you go faster. Your own car stays sharp.', 0, 1, 0.1, pct),
       full ? row('Fullscreen', 'Fills the whole display. Browsers leave fullscreen when you press Escape.', full) : row('Fullscreen', 'This browser, or the page the game sits in, does not allow fullscreen.', 'Not available'),
       host.running() ? '' : row('Benchmark', 'Drives the route by itself for about a minute and reports the frame rate. Your results are not touched.', { node: button('Run 60-second benchmark', () => host.benchmark()) })].filter((x): x is HTMLElement => x !== '');
@@ -65,7 +65,7 @@ export function settingsScreen(ui: Screens): Page {
   const camera = (): HTMLElement[] => { const car = CARS[s.car], inside = !!car.cockpit; return [pick('camera', 'Camera view', inside ? 'The view you start with. You can also change it while driving.' : `The view you start with. The ${car.name} model has no interior, so it has no cockpit view.`, CAMERAS.filter(([m]) => inside || m !== 'cockpit'), () => (s.camera === 'cockpit' && !inside ? 'bonnet' : s.camera)),
     num('fov', 'Field of view', 'Wider shows more road and feels faster. Narrower brings distant cars closer.', 45, 75, 1, (v) => `${v}°`), num('shake', 'Camera shake', 'Movement from the road surface, knocks and wind at high speed.', 0, 1, 0.05, pct), num('speedEffects', 'Speed effect', 'How much the view widens and drops as you go faster, and how much dust rushes by.', 0, 1, 0.05, pct)]; };
   const display = (): HTMLElement[] => [pick('units', 'Speed', 'Used for the speedometer, the results and the car facts.', [['kmh', 'km/h'], ['mph', 'mph']]), pick('hud', 'Driving display', 'Minimal shows speed, gear and warnings only.', [['full', 'Full'], ['minimal', 'Minimal']]), num('hudScale', 'Display size', 'Size of the instruments while driving.', 0.8, 1.4, 0.05, pct),
-    yes('map', 'Radar', 'The road from above, with the lanes and cars around you.'), yes('cues', 'Pass messages', 'Points shown after each clean pass. Your score counts either way.'), yes('goals', 'Challenge of the day', 'Shows the challenge you are closest to in the top left corner.'), pick('contrast', 'Text background', 'Solid puts a dark plate behind the instruments so they are easier to read.', [['soft', 'Soft'], ['solid', 'Solid']]), yes('reducedMotion', 'Reduce motion', 'Stops camera shake, the widening view and moving transitions.')];
+    yes('cues', 'Pass messages', 'Points shown after each clean pass. Your score counts either way.'), yes('goals', 'Challenge of the day', 'Shows the challenge you are closest to in the top left corner.'), pick('contrast', 'Text background', 'Solid puts a dark plate behind the instruments so they are easier to read.', [['soft', 'Soft'], ['solid', 'Solid']]), yes('reducedMotion', 'Reduce motion', 'Stops camera shake, the widening view and moving transitions.')];
   const pages: Record<Group, () => HTMLElement[]> = { graphics, audio, controls: controlRows, camera, display };
 
   const reset = button('Reset', () => { const d = defaults() as unknown as Record<string, unknown>; for (const k of KEYS[open]) (s as unknown as Record<string, unknown>)[k] = d[k]; if (open === 'controls') { Object.assign(store.keys, structuredClone(DEFAULT_KEYS)); store.saveKeys(); } host.changed(); draw(); said.textContent = 'This group is back to its defaults.'; }, { id: 'reset' });
@@ -73,10 +73,10 @@ export function settingsScreen(ui: Screens): Page {
     syncs = []; const title = GROUPS.find(([g]) => g === open)![1]; list.replaceChildren(...pages[open]()); list.setAttribute('aria-label', title); reset.textContent = `Reset ${title.toLowerCase()}`;
     if (focus) list.querySelector<HTMLElement>(`[data-id="${focus}"]`)?.focus(); else explain(title, 'Changes apply at once and are saved. Undo changes brings back what you had when you opened this screen.');
   }
-  const rail = choice('Settings groups', GROUPS, () => open, (g) => { open = g; controls.capture = null; said.textContent = ''; draw(); }, { class: 'rail', vertical: true, role: 'tab' }); draw();
+  const rail = choice('Settings groups', GROUPS, () => open, (g) => { open = g; controls.capture = null; said.textContent = ''; draw(); easeIn(list); }, { class: 'rail', vertical: true, role: 'tab' }); draw();
   const undo = button('Undo changes', () => { Object.assign(s, before); Object.assign(store.keys, structuredClone(keysBefore)); store.saveKeys(); host.changed(); draw(); said.textContent = 'Your earlier settings are back.'; });
   const fs = (): void => { for (const f of syncs) f(); }; document.addEventListener('fullscreenchange', fs);
   return { back: () => ui.closeSub(), sync: fs, step: (by) => rail.step(by), leave: () => { controls.capture = null; document.removeEventListener('fullscreenchange', fs); }, node: el('main', { class: 'page sheet-page options veil' }, el('header', { class: 'bar-head' }, el('h1', {}, 'Settings')), rail.node, list,
     el('aside', { class: 'spec' }, help, el('div', { class: 'spec-body' }, said, el('p', { class: 'small store' }, store.persistent ? 'Settings and best results are kept in this browser.' : 'This browser is blocking storage, so settings and best results last only until you close the page.'))),
-    el('footer', {}, button('Back', () => ui.closeSub(), { icon: 'back', first: true }), undo, reset, hints(['', 'LB RB', 'Change group'], ['Esc', 'B', 'Back']))) };
+    el('footer', {}, button('Back', () => ui.closeSub(), { icon: 'back', first: true }), undo, reset, button('Credits', () => ui.show('credits')), hints(['', 'LB RB', 'Change group'], ['Esc', 'B', 'Back']))) };
 }

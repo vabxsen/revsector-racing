@@ -4,7 +4,7 @@ import type { Look } from '../../config/looks';
 import type { Shot } from '../../render/camera';
 import type { RewardKind } from '../../config/career';
 import { button, choice, hints, slider } from '../controls';
-import { el } from '../dom';
+import { easeIn, el } from '../dom';
 import type { Screens } from './index';
 import { walkPad } from './look';
 import type { Page } from './types';
@@ -46,7 +46,7 @@ export function customScreen(ui: Screens): Page {
     },
   };
   const draw = (): void => { syncs = []; panel.replaceChildren(...pages[part]()); panel.setAttribute('aria-label', PARTS.find(([p]) => p === part)![1]); };
-  const tabs = choice('Part', PARTS, () => part, (p) => { part = p; draw(); aim(); }, { class: 'tabs', role: 'tab' }), out = (): void => ui.show(trial ? 'career' : 'menu', undefined, true); draw(); aim(); void host.stage({ car: id, shot: SHOT[part] }).then(() => { if (!saved) show(); }); show();
+  const tabs = choice('Part', PARTS, () => part, (p) => { part = p; draw(); aim(); easeIn(panel); }, { class: 'tabs', role: 'tab' }), out = (): void => ui.show(trial ? 'career' : 'car', undefined, true); draw(); aim(); void host.stage({ car: id, shot: SHOT[part] }).then(() => { if (!saved) show(); }); show();
   const stock = button('Reset to original', () => { Object.assign(look, STOCK); show(); draw(); });
   [...panel.querySelectorAll<HTMLElement>('[data-id]')].find((e) => (trial ? e.dataset.value === trial.id || e.dataset.id!.endsWith(`: ${trial.name}`) || (e.classList.contains('swatch') && e.dataset.id!.endsWith(` ${trial.name}`)) : e.getAttribute('aria-pressed') === 'true'))?.setAttribute('data-first', '');
   return { back: out, turns: true, step: (by) => { tabs.step(by); panel.querySelector<HTMLElement>('button, input')?.focus(); }, leave: () => { home(); if (!saved) host.dress(id, before); },

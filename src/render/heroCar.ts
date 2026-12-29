@@ -199,8 +199,9 @@ export function createHeroCar(gltf: GLTF | null, spec: CarSpec = CARS.m4): HeroC
       if (mat.name === 'BrakeLights' || mat.name === 'Tail') brake = mat;
       if (mat.name === 'Meshesled111Mtl' || mat.name === 'Head') led = mat;
       o.frustumCulled = false;
-      // The painted shell, roof panels and tyres describe the full silhouette.
-      o.castShadow = o.name === 'Paint' || /^(Tire|Tyre)_/.test(o.name) || mat.name === 'Meshesblack161Mtl' || mat.name === 'Black' || mat.name === 'Trim';
+      // Everything that closes the outline stops the light, glass too. Small parts and the cabin are never seen in the shadow.
+      o.castShadow = !/interior|dash|engine|logo|chrome|caliper|led111|headlight|rim|plate|disc/i.test(`${o.name} ${mat.name}`); if (o.castShadow) mat.shadowSide = THREE.DoubleSide;
+      o.receiveShadow = !mat.transparent;
       if (mat.transparent) o.renderOrder = mat.name === 'Mesheswindows1Mtl' || mat.name === 'Glass' ? 3 : 2;
       stats.draws++; stats.triangles += (o.geometry.index?.count ?? 0) / 3;
     });

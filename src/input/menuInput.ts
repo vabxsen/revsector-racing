@@ -42,7 +42,7 @@ export class MenuInput {
   }
   private device(d: 'keys' | 'pad' | 'mouse'): void { const s = document.documentElement.dataset; if (s.input !== d) s.input = d; }
   private scope(): HTMLElement { return this.host.root.querySelector<HTMLElement>('[role=alertdialog]') ?? this.host.root; }
-  private list(): HTMLElement[] { return [...this.scope().querySelectorAll<HTMLElement>(PICK)].filter((e) => e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0); }
+  private list(): HTMLElement[] { return [...this.scope().querySelectorAll<HTMLElement>(PICK)].filter((e) => e.tabIndex >= 0 && !(e as HTMLButtonElement).disabled && !e.closest('.leaving') && e.getClientRects().length > 0); }
 
   move(d: Dir): void {
     const all = this.list(), now = document.activeElement as HTMLElement | null; if (!all.length) return;
@@ -63,7 +63,7 @@ export class MenuInput {
   private push(d: Dir): void {
     const at = document.activeElement;
     if (at instanceof HTMLInputElement && at.type === 'range' && (d === 'left' || d === 'right')) { const before = at.value; if (d === 'right') at.stepUp(); else at.stepDown(); if (at.value !== before) at.dispatchEvent(new Event('input', { bubbles: true })); return; }
-    const ring = at?.closest('.ring'); if (ring) { const e = new KeyboardEvent('keydown', { code: `Arrow${d[0]!.toUpperCase()}${d.slice(1)}`, bubbles: false, cancelable: true }); ring.dispatchEvent(e); if (e.defaultPrevented) return; }
+    const ring = at?.closest('.arc'); if (ring) { const e = new KeyboardEvent('keydown', { code: `Arrow${d[0]!.toUpperCase()}${d.slice(1)}`, bubbles: false, cancelable: true }); ring.dispatchEvent(e); if (e.defaultPrevented) return; }
     if (at?.getAttribute('role') === 'radio' || at?.getAttribute('role') === 'tab') { const e = new KeyboardEvent('keydown', { code: `Arrow${d[0]!.toUpperCase()}${d.slice(1)}`, bubbles: false, cancelable: true }); at.parentElement!.dispatchEvent(e); if (e.defaultPrevented) return; }
     this.move(d);
   }

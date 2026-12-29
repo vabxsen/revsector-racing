@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { CARS } from '../config/cars';
 import type { CarId } from '../config/cars';
 import { LOOK, QUALITY, TIMES, TUNNEL } from '../config/graphics';
-import type { Quality, QualityName, TimeOfDay } from '../config/graphics';
+import type { Quality, QualityName, ShadowLevel, TimeOfDay } from '../config/graphics';
 import type { Game } from '../sim/game';
 import { clamp, nlerp } from '../sim/math';
 import type { Quat } from '../sim/math';
@@ -24,8 +24,8 @@ import { createHeroCar } from './heroCar';
 import type { HeroCar } from './heroCar';
 import { createRoadWorld3D } from './roadWorld';
 import type { RoadWorld } from './roadWorld';
-import { cloudMap, createKeyLight, createProbes, createSky, createWater } from './sky';
-import { SUN_DIR } from './glsl';
+import { cloudMap, createProbes, createSky, createWater } from './sky';
+import { LampShadows, SunShadows } from './shadows';
 import type { Probes } from './sky';
 import { createEffects } from './effects';
 import { createAir, createSpeedBlur, installFlow, setFlow } from './speed';
@@ -33,7 +33,7 @@ import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js
 import { createTrafficCars } from './trafficCars';
 import type { TrafficCars } from './trafficCars';
 
-export interface ViewSettings extends CameraSettings { quality: QualityName; resolution: number; dynamic: boolean; shadows: boolean; reflections: boolean; time: TimeOfDay; motionBlur: number; }
+export interface ViewSettings extends CameraSettings { quality: QualityName; resolution: number; dynamic: boolean; shadows: ShadowLevel; reflections: boolean; time: TimeOfDay; motionBlur: number; }
 export interface ViewStats { scale: number; width: number; height: number; calls: number; triangles: number; gpu: string; heroTriangles: number; heroDraws: number; }
 
 /** Seconds the shutter is open. Longer than a film camera's, because a game picture is smaller than the world. */
@@ -63,7 +63,7 @@ export class View {
   private readonly effects = createEffects(); private readonly air = createAir(); private readonly move = new THREE.Vector3(); private frames = 0;
   /** Fades out after a crash. */
   private hurt = 0;
-  private hero!: HeroCar; private cars!: TrafficCars; private world!: RoadWorld; private probes!: Probes; private key!: THREE.DirectionalLight;
+  private hero!: HeroCar; private cars!: TrafficCars; private world!: RoadWorld; private probes!: Probes; private readonly sun = new SunShadows(); private readonly lampShadows = new LampShadows();
   private readonly heroes = new Map<CarId, HeroCar>(); private readonly loading = new Map<CarId, Promise<void>>(); private shown: CarId | null = null;
   private quality: Quality; private exposure = 1; private environment: 'open' | 'tunnel' | 'menu' = 'open';
   private readonly pos = new THREE.Vector3(); private readonly rot = new THREE.Quaternion(); private readonly q: Quat = { x: 0, y: 0, z: 0, w: 1 };
@@ -76,7 +76,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     const r = this.renderer;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
-    r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     const gl = r.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
     this.stats.gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     installHaze(); installFlow();
@@ -91,11 +91,11 @@ export class View {
     const { scene } = this;
     scene.fog = new THREE.FogExp2(0xffffff, LOOK.fog);
     this.hdr = hdr; if (clouds) cloudMap.value = clouds;
-    this.key = createKeyLight(this.quality.shadow); scene.add(this.key, this.key.target);
+    this.sun.add(scene);
     this.world = createRoadWorld3D(road, wall, this.quality);
-    this.cars = createTrafficCars({ sedan, suv, van, m4, coupe, classic, ...Object.fromEntries((await more).map((m, i) => [extra[i]!, m])) });
+    this.cars = createTrafficCars({ sedan, suv, van, m4, coupe, classic, ...Object.fromEntries((await more).map((m, i) => [extra[i]!, m])) }, this.sun, this.lampShadows);
     const first = createHeroCar(hero, CARS[car]); first.setLook(this.looks(car)); this.heroes.set(car, first); this.loading.set(car, Promise.resolve());
-    scene.add(createSky(), createWater(), this.world.group, this.cars.group, this.effects.mesh, this.air.mesh); setFlow(this.cars.group, FLOW_TRAFFIC); setFlow(this.world.group, '0.'); setFlow(scene, null);
+    scene.add(createSky(), createWater(), this.world.group, this.lampShadows.mesh, this.cars.group, this.effects.mesh, this.air.mesh); setFlow(this.cars.group, FLOW_TRAFFIC); setFlow(this.world.group, '0.'); setFlow(scene, null);
     this.setTime(); this.show(car);
     this.applyQuality();
   }
@@ -104,7 +104,7 @@ export class View {
   private setTime(): void {
     const t = TIMES[this.settings.time]; this.probes?.dispose(); this.probes = createProbes(this.renderer, this.hdr, sampleRoad(PARKED.s).heading, t.index);
     this.environment = 'open'; this.scene.environment = this.probes.open; (this.scene.fog as THREE.FogExp2).color.setRGB(1, t.index, 1);
-    shared.uTimeOfDay.value = t.index; shared.uLampPower.value = t.lamps; shared.uGlow.value = t.glow; this.key.color.setRGB(...t.key); this.exposure = t.exposure; this.bloomPower();
+    shared.uTimeOfDay.value = t.index; shared.uLampPower.value = t.lamps; shared.uGlow.value = t.glow; this.sun.key.color.setRGB(...t.key); this.exposure = t.exposure; this.bloomPower();
     this.hero?.setHeadlights(t.beam);
   }
   private bloomPower(): void { if (this.bloom) this.bloom.strength = TIMES[this.settings.time].bloom; }
@@ -129,9 +129,9 @@ export class View {
   partsOf(id: CarId): { caliper: boolean; clear: boolean } { return this.heroes.get(id)?.parts ?? { caliper: true, clear: true }; }
   /** Photographs the car on show in clear daylight, for the menus. */
   photograph(): string {
-    if (!this.hero || this.hero.fallback) return ''; const was = this.settings; this.settings = { ...was, time: 'day' }; this.setTime(); const T = TIMES.day, at = this.key.position.clone(); this.scene.environment = this.probes.menu; this.scene.environmentIntensity = T.environment; shared.uInside.value = 0; this.key.intensity = T.keyPower;
-    this.key.target.position.copy(this.hero.root.position); this.key.position.copy(SUN_DIR).multiplyScalar(24).setY(T.keyHeight).add(this.hero.root.position); this.key.target.updateMatrixWorld(); this.key.updateMatrixWorld();
-    const url = portrait(this.renderer, this.scene, this.hero.root, 1.05); this.key.position.copy(at); this.settings = was; this.setTime(); return url;
+    if (!this.hero || this.hero.fallback) return ''; const was = this.settings; this.settings = { ...was, time: 'day' }; this.setTime(); const T = TIMES.day; this.scene.environment = this.probes.menu; this.scene.environmentIntensity = T.environment; shared.uInside.value = 0; this.sun.key.intensity = T.keyPower;
+    this.sun.aim(this.hero.root.position, 0, -1, 'day');
+    const url = portrait(this.renderer, this.scene, this.hero.root, 1.05); this.settings = was; this.setTime(); return url;
   }
   private show(id: CarId): void {
     const next = this.heroes.get(id); if (!next || next === this.hero) return;
@@ -184,8 +184,7 @@ export class View {
     this.composer.addPass(new RenderPass(this.scene, this.rig.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), LOOK.bloom.strength, LOOK.bloom.radius, LOOK.bloom.threshold); this.bloom.enabled = q.bloom;
     this.composer.addPass(this.blur); this.composer.addPass(this.bloom); const out = new OutputPass(); out.material.fragmentShader = out.material.fragmentShader.replace(/\}\s*$/, 'gl_FragColor.a=1.; }'); this.composer.addPass(out); this.bloomPower();
-    const shadows = q.shadow > 0 && this.settings.shadows; this.key.castShadow = shadows; r.shadowMap.enabled = shadows; this.world.setReflections(q.lampSpecular && this.settings.reflections);
-    if (q.shadow && this.key.shadow.mapSize.x !== q.shadow) { this.key.shadow.mapSize.set(q.shadow, q.shadow); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
+    this.sun.set(this.settings.shadows); this.world.setReflections(q.lampSpecular && this.settings.reflections);
     this.world.setAnisotropy(Math.min(q.anisotropy, r.capabilities.getMaxAnisotropy()));
     this.stats.scale = 1; this.slow = this.fast = 0; this.resize();
   }
@@ -232,9 +231,9 @@ export class View {
     this.hero.setInterior(this.rig.mode === 'cockpit' && !!this.rig.car.cockpit && !this.menu && !this.shot);
 
     this.hero.root.updateMatrixWorld(); this.effects.update(game, simDt, this.hero.root); this.streak(game, simDt); this.portal(game.s, simDt, this.shot !== null && game.parked && game.s === PARKED.s);
-    this.key.target.position.copy(this.pos); this.key.position.copy(SUN_DIR).multiplyScalar(24).setY(TIMES[this.settings.time].keyHeight).add(this.pos);
+    this.sun.aim(this.pos, r.fx / horizontal, r.fz / horizontal, this.settings.time);
     this.world.update(game.s, this.quality);
-    this.cars.update(game.traffic, alpha, shared.uTime.value, this.quality, { pos: this.hero.root.position, rot: this.rot, width: size.halfWidth * 2, length: size.tailZ - size.noseZ }, game.s);
+    this.cars.update(game.traffic, alpha, shared.uTime.value, this.quality, { pos: this.hero.root.position, rot: this.rot, width: size.halfWidth * 2, length: size.tailZ - size.noseZ, height: size.height, d: lateral }, game.s, this.lampShadows.begin(this.settings.time, this.sun.on));
 
     this.renderer.info.reset();
     this.composer.render(simDt);
@@ -251,7 +250,7 @@ export class View {
     // The two probes meet at a common low level, so the swap itself is not visible.
     const meet = 0.32, k = Math.abs(want - 0.5) * 2;
     this.scene.environmentIntensity = meet + ((kind === 'tunnel' ? LOOK.tunnelEnvironment : TIMES[this.settings.time].environment) - meet) * k;
-    this.key.intensity = TIMES[this.settings.time].keyPower * (1 - want);
+    this.sun.key.intensity = TIMES[this.settings.time].keyPower * (1 - want);
     // The eye settles in about a second: bright strips on entry, a soft bloom at the exit.
     const goal = want > 0.5 ? 0.88 : TIMES[this.settings.time].exposure;
     this.exposure += (goal - this.exposure) * (1 - Math.exp(-dt * 1.7)); this.renderer.toneMappingExposure = this.exposure;

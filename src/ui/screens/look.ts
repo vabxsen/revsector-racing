@@ -13,5 +13,5 @@ export function walkPad(ui: Screens): HTMLElement {
 /** Walk around the real 3D car. */
 export function lookScreen(ui: Screens): Page {
   const { host } = ui, s = host.store.settings, reset = (): void => { host.turn.yaw = host.turn.pitch = 0; }; reset(); void host.stage({ car: s.car, shot: 'inspect' });
-  return { back: () => ui.show('menu', undefined, true), turns: true, leave: reset, node: el('main', { class: 'page look' }, walkPad(ui), el('div', { class: 'name-plate' }, badge(s.car, s.tune), el('h1', {}, CARS[s.car].name)), el('footer', {}, button('Back', () => ui.show('menu', undefined, true), { icon: 'back', first: true }), button('Reset view', reset), hints(['Q E', 'Right stick', 'Turn the car'], ['Esc', 'B', 'Back']))) };
+  return { back: () => ui.show('car', undefined, true), turns: true, leave: reset, node: el('main', { class: 'page look' }, walkPad(ui), el('div', { class: 'name-plate' }, badge(s.car, s.tune), el('h1', {}, CARS[s.car].name)), el('footer', {}, button('Back', () => ui.show('car', undefined, true), { icon: 'back', first: true }), button('Reset view', reset), hints(['Q E', 'Right stick', 'Turn the car'], ['Esc', 'B', 'Back']))) };
 }

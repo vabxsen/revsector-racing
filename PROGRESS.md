@@ -4,6 +4,18 @@ Last updated 29 December 2026. Version 2.4.0 adds a real sense of speed, engine 
 
 ## After 2.4.0, not packaged yet
 
+- **Real shadows.** The sun and the moon throw shadows of every car, wall, post, sign, building and bridge, sharp near the car and reaching up to 170 m down the road. By night and at sunset the cars also throw shadows from the street lamps they drive under. **Settings, Graphics, Shadows** offers Off, Low, Medium and High, and changes at once. Choosing a quality sets it too.
+- **New default camera.** Chase stands higher and farther back, so the road ahead can be seen over the roof. The old low view is still there: press C for **Close**.
+- **Simpler main menu.** All seven choices stand still beside the lit arc. Point, use the arrows or the mouse wheel; one click or one Enter opens. The second ring of menus is gone. The garage opens the cars directly, with Customise and Look Around below them.
+- **New speedometer, and no map while driving.** A curved scale with numbers, large speed, gear and two bars for brake and throttle. All of it turns red when it is time to shift. The radar and the next-area text are gone, and so is their setting.
+- **Start-up animation:** a light bar fills while the game loads, flares, and the dark opens onto your car while the camera swings in. Any key or click skips it. Pages now fade and slide from one to the next. Reduce motion turns all of it off.
+- **Fewer pauses.** Opening the menu after the title no longer stalls (it did for 130 to 160 ms), because the sound device and the menu pages are prepared while loading. The very first visit to the garage still has one stall of about 0.1 s.
+- The handling, the road, the scoring and all car figures are untouched: the files are identical to the copy in `backup/before-3.0/`.
+- Benchmark, Chrome, 2560x1440, High, with the new shadows: about 146 fps, 99 of 100 frames under 10.1 ms. It was 149.5 fps without them.
+- Checked: 884 of 884 browser checks in Chrome and Edge together, 158 unit tests (123 in the shareable set), 6 supplied tests and 14 Sprints. Eight rounds through every menu left nothing behind.
+
+### Earlier, already on GitHub
+
 - **New main menu, "Wheel".** The names stand on a ring of tail-lamp cells around the front wheel of your own car, and the real wheel turns as you scroll. It shows your own paint, rims and calipers. Garage, Career and Settings put their own names on the same ring, and so does the pause screen, over the frozen road. Arrow keys, mouse wheel, clicks and gamepad all turn it.
 - **Every other menu and the score display restyled to match:** dark wine red, lamp cells for bars and sliders, leaned headings. The coloured tiles, top tabs, lime frame and class letters are gone. The three designs that were compared are in `design/menu/`.
 - The note about a car model that could not be loaded now shows as soon as it is known, not only on the next visit to the menu. The next-area text no longer reaches the car at the largest display size.

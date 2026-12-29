@@ -1,7 +1,7 @@
 import type { CameraMode } from './config/camera';
 import { CAR_IDS } from './config/cars';
 import type { CarId, Tune } from './config/cars';
-import type { QualityName, TimeOfDay } from './config/graphics';
+import type { QualityName, ShadowLevel, TimeOfDay } from './config/graphics';
 import { ROUTE_IDS } from './config/routes';
 import type { RouteId } from './config/routes';
 import type { Density } from './config/traffic';
@@ -18,21 +18,21 @@ export interface Setup { car: CarId; route: RouteId; mode: Mode; density: Densit
 export type FrameCap = 'off' | '30' | '60' | '120';
 export interface Settings extends Setup {
   camera: CameraMode; motionBlur: number;
-  quality: QualityName; resolution: number; dynamic: boolean; cap: FrameCap; shadows: boolean; reflections: boolean;
+  quality: QualityName; resolution: number; dynamic: boolean; cap: FrameCap; shadows: ShadowLevel; reflections: boolean;
   fov: number; shake: number; speedEffects: number; reducedMotion: boolean;
   sensitivity: number; deadZone: number;
   master: number; engine: number; /** Road, wind, tyres and impacts. */ effects: number; traffic: number; interface: number; muted: boolean;
-  units: 'kmh' | 'mph'; hud: 'full' | 'minimal'; hudScale: number; map: boolean; cues: boolean; /** Shows the nearest challenge of the day while driving. */ goals: boolean; contrast: 'soft' | 'solid';
+  units: 'kmh' | 'mph'; hud: 'full' | 'minimal'; hudScale: number; cues: boolean; /** Shows the nearest challenge of the day while driving. */ goals: boolean; contrast: 'soft' | 'solid';
 }
 export const defaults = (): Settings => ({
   car: 'm4', route: 'saltmere', mode: 'cutup', density: 'normal', assist: 'standard', tune: 'street', camera: 'chase', time: 'sunset', motionBlur: 0.8,
-  quality: 'high', resolution: 1, dynamic: true, cap: 'off', shadows: true, reflections: true,
+  quality: 'high', resolution: 1, dynamic: true, cap: 'off', shadows: 'high', reflections: true,
   fov: 56, shake: 1, speedEffects: 1, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
   sensitivity: 1, deadZone: 0.1, master: 0.8, engine: 0.8, effects: 0.8, traffic: 0.8, interface: 0.6, muted: false,
-  units: 'kmh', hud: 'full', hudScale: 1, map: true, cues: true, goals: true, contrast: 'soft',
+  units: 'kmh', hud: 'full', hudScale: 1, cues: true, goals: true, contrast: 'soft',
 });
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
-  car: CAR_IDS, route: ROUTE_IDS, mode: ['cutup', 'sprint', 'free'], tune: ['stock', 'street'], density: ['none', 'light', 'normal', 'dense'], assist: ['standard', 'raw'], camera: ['chase', 'close', 'bonnet', 'cockpit'], quality: ['low', 'medium', 'high'],
+  car: CAR_IDS, route: ROUTE_IDS, mode: ['cutup', 'sprint', 'free'], tune: ['stock', 'street'], density: ['none', 'light', 'normal', 'dense'], assist: ['standard', 'raw'], camera: ['chase', 'close', 'bonnet', 'cockpit'], quality: ['low', 'medium', 'high'], shadows: ['off', 'low', 'medium', 'high'],
   time: ['sunset', 'night', 'day'], cap: ['off', '30', '60', '120'], units: ['kmh', 'mph'], hud: ['full', 'minimal'], contrast: ['soft', 'solid'],
 };
 const RANGES: { [K in keyof Settings]?: readonly [number, number] } = { resolution: [0.5, 1], fov: [45, 75], shake: [0, 1], motionBlur: [0, 1], speedEffects: [0, 1], sensitivity: [0.5, 1.6], deadZone: [0, 0.4], master: [0, 1], engine: [0, 1], effects: [0, 1], traffic: [0, 1], interface: [0, 1], hudScale: [0.8, 1.4] };
@@ -61,6 +61,8 @@ export class Store {
     const saved = this.read(KEY);
     // Traffic used to share one volume with the road.
     if (!('traffic' in saved) && 'effects' in saved) saved.traffic = saved.effects;
+    // Shadows used to be on or off. Low quality never drew any.
+    if (typeof saved.shadows === 'boolean') saved.shadows = !saved.shadows || saved.quality === 'low' ? 'off' : saved.quality === 'medium' ? 'medium' : 'high';
     for (const k of Object.keys(this.settings) as (keyof Settings)[]) {
       const v = saved[k], choice = CHOICES[k] as readonly unknown[] | undefined, range = RANGES[k];
       if (typeof v !== typeof this.settings[k] || (choice && !choice.includes(v))) continue;
