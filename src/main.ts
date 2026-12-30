@@ -8,7 +8,7 @@ import { CARS } from './config/cars';
 import { GAME } from './config/game';
 import { DISTRICTS, TUNNEL } from './config/graphics';
 import { SPANS } from './render/roadWorld';
-import { PARKED, WHEEL_SPOT } from './config/routes';
+import { GATE, PARKED, WHEEL_SPOT } from './config/routes';
 import { SCORING } from './config/scoring';
 import type { Best } from './settings';
 import { Controls } from './input/controls';
@@ -70,7 +70,7 @@ async function boot(): Promise<void> {
   let staged = 0;
   const stage = async (t: Stage): Promise<boolean> => {
     const mine = ++staged, at = t.s ?? PARKED.s; await ready(t.car); if (mine !== staged || game.phase === 'running' || bench.active) return false;
-    const put = (): void => { game.park(t.car, at, PARKED.d); loop.reset(); view.shot = t.shot; view.menu = false; };
+    const put = (): void => { game.park(t.car, at, t.d ?? PARKED.d); loop.reset(); view.shot = t.shot; view.menu = false; };
     if (game.parked && Math.abs(game.s - at) < 1) { if (game.player.spec.id !== t.car) put(); view.shot = t.shot; } else await new Promise<void>((done) => cut(() => { if (mine === staged) put(); done(); }));
     return mine === staged;
   };
@@ -145,7 +145,7 @@ async function boot(): Promise<void> {
     if (bench.active) bench.frame(dt, cpu, loop.dropped);
     diagnostics.update(now, dt, cpu, steps, loop.dropped, game, view, audio.nodes); requestAnimationFrame(frame);
   };
-  game.park(s.car, PARKED.s, PARKED.d); view.shot = 'hero'; apply(); await loading.step('Preparing the graphics', view.warm()); performance.mark('compiled'); if (store.needsPhoto(s.car)) photograph(); await loading.step('Drawing the first frame', new Promise<void>((r) => requestAnimationFrame(() => { view.exercise(game, TUNNEL.start + 200, WHEEL_SPOT, 4); r(); })).then(() => Promise.all([hud.warm(game, store.best(), store.career, log.tally), screens.warm()]))); performance.mark('exercised');
+  game.park(s.car, PARKED.s, PARKED.d); view.shot = 'hero'; apply(); await loading.step('Preparing the graphics', view.warm()); performance.mark('compiled'); if (store.needsPhoto(s.car)) photograph(); game.park(s.car, GATE.s, GATE.d); view.shot = 'gate'; await loading.step('Drawing the first frame', new Promise<void>((r) => requestAnimationFrame(() => { view.exercise(game, TUNNEL.start + 200, WHEEL_SPOT, 4); r(); })).then(() => Promise.all([hud.warm(game, store.best(), store.career, log.tally), screens.warm()]))); performance.mark('exercised');
   if (__HOOKS__) { const { installHooks } = await import('./diagnostics/hooks'); installHooks({ game, view, audio, controls, setPaused: (p) => { paused = p; }, frame: () => { alpha = 1; draw(0, 1 / 60); } }); }
   screens.show('title'); last = performance.now(); requestAnimationFrame((t) => { last = t; frame(t); shade.classList.remove('on'); view.rig.intro = 1; loading.open(s.reducedMotion); document.documentElement.dataset.ready = '1'; });
 }

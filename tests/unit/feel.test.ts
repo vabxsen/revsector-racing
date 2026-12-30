@@ -4,6 +4,7 @@ import { EngineCore, type Throttle } from '../../src/audio/engine';
 import { ENGINES, type EngineName } from '../../src/config/audio';
 import { CARS } from '../../src/config/cars';
 import { CameraRig } from '../../src/render/camera';
+import { sampleRoad } from '../../src/sim/road';
 
 const RATE = 48000, BLOCK = 128, names = Object.keys(ENGINES) as EngineName[];
 /** Runs an engine for `secs` and returns the left channel. */
@@ -48,5 +49,12 @@ describe('sense of speed', () => {
     return { fov: rig.camera.fov, behind: rig.camera.position.distanceTo(pos), jitter };
   };
   it('the view widens and trembles more the faster the car goes', () => { const a = settle(10), b = settle(40), c = settle(75); expect(b.fov).toBeGreaterThan(a.fov + 6); expect(c.fov).toBeGreaterThan(b.fov + 6); expect(c.jitter).toBeGreaterThan(a.jitter); });
+  it('the camera falls back under power and closes in under braking, in every chase view and at speed', () => {
+    const at = (mode: 'chase' | 'close', long: number, reducedMotion = false): number => {
+      const rig = new CameraRig(), r = sampleRoad(1000, 1.825), pos = new THREE.Vector3(r.x, r.y + 0.5, r.z), rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -r.heading), car = { velocity: { x: Math.sin(r.heading) * 40, y: 0, z: -Math.cos(r.heading) * 40 }, speed: 40, felt: { long: 0, lat: 0, up: 0 }, rumble: 0, yawRate: 0 }; rig.mode = mode;
+      for (let i = 0; i < 700; i++) { if (i === 500) car.felt.long = long; rig.update(1 / 120, pos, rot, car, 1000, { fov: 56, shake: 0, reducedMotion, speedEffects: 1 }); } const c = rig.camera; return 1 / (c.position.distanceTo(pos) * Math.tan((c.fov * Math.PI) / 360));
+    };
+    for (const mode of ['chase', 'close'] as const) { const still = at(mode, 0); expect(at(mode, 3) / still).toBeLessThan(0.92); expect(at(mode, 6) / still).toBeLessThan(at(mode, 3) / still); expect(at(mode, 6) / still).toBeGreaterThan(0.78); expect(at(mode, -10) / still).toBeGreaterThan(1.12); expect(at(mode, -10) / still).toBeLessThan(1.35); expect(at(mode, 6, true)).toBeCloseTo(at(mode, 0, true), 3); }
+  });
   it('the settings switch it off', () => { const calm = settle(75, { reducedMotion: true }), none = settle(75, { speedEffects: 0 }), slow = settle(5); expect(calm.fov).toBeCloseTo(slow.fov, 0); expect(none.fov).toBeCloseTo(slow.fov, 0); expect(calm.jitter).toBeLessThan(1e-4); });
 });

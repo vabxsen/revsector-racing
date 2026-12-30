@@ -10,8 +10,12 @@ export const CAMERA = {
   tremble: 0.0034, push: 0.11,
   // Bonnet and cockpit eye points belong to each car, in cars.ts.
   yawRate: 8.5, maxLook: 0.12,
-  /** Chase arm: metres per m/s2 it gives way, and how quickly the spring answers. */
-  give: 0.062, giveMax: 0.8, spring: 62, damping: 11,
+  /**
+   * Chase arm. Under power it runs out towards `out` metres, and half of that is already there at about 2 m/s2: a car at speed never pulls as hard
+   * as it brakes, but the eye has to see both. Under braking it closes by `give` metres per m/s2, `giveMax` at most.
+   */
+  /** Metres the view dips per metre the arm closes, so that the whole car stays on screen. */ dip: 1.9,
+  out: 1.2, outAt: 3, give: 0.062, giveMax: 0.72, spring: 62, damping: 12.5, /** How quickly the arm follows the throttle, 1/s. Slow enough to ride over gear changes. */ ease: 6,
   /** Lean into turns, radians per m/s2. */
   lean: 0.0026,
   /** Head movement in the car, metres per m/s2: along, across, up. */

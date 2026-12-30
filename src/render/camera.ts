@@ -8,13 +8,15 @@ import { EDGE, newPose, project, sampleRoad } from '../sim/road';
 
 export interface CameraSettings { fov: number; shake: number; reducedMotion: boolean; /** Share of the widening with speed, 0 to 1. */ speedEffects: number; }
 /** Still compositions behind the menus. Angles are around the car from directly behind, positive towards its right. */
-export type Shot = 'hero' | 'ring' | 'inspect' | 'place' | 'paint' | 'wheel' | 'glass' | 'plate';
+export type Shot = 'gate' | 'hero' | 'ring' | 'inspect' | 'place' | 'paint' | 'wheel' | 'glass' | 'plate';
 /** Shots the driver can walk round. */
 const TURNS: ReadonlySet<Shot> = new Set(['inspect', 'paint', 'wheel', 'glass', 'plate']);
 interface Frame { yaw: number; height: number; dist: number; aim: number; fov: number; /** Where the car sits, as a share of the screen from its middle. */ x: number; y: number; /** Looks at a point this far behind the middle of the car, m. */ along: number; }
 /** Where the menu ring turns, and the size of the rim in its middle, in units of a 1920 by 1080 screen. The same numbers are in ring.ts and style.css. */
 export const RING = { x: 506, y: 134, rim: 296 } as const;
 const SHOTS: Record<Exclude<Shot, 'ring'>, Frame> = {
+  /** Start screen: square behind the car, which stands above the name of the game. */
+  gate: { yaw: 0, height: 0.8, dist: 6.6, aim: 1.05, fov: 46, x: 0, y: -0.1, along: 0 },
   hero: { yaw: -0.56, height: 0.34, dist: 7.1, aim: 0.55, fov: 32, x: 0.15, y: -0.07, along: 0 },
   inspect: { yaw: -2.45, height: 0.8, dist: 7.3, aim: 0.55, fov: 32, x: 0, y: -0.1, along: 0 },
   place: { yaw: -0.2, height: 2.3, dist: 10.5, aim: 1.1, fov: 48, x: 0.24, y: 0.14, along: 0 },
@@ -31,7 +33,7 @@ export class CameraRig {
   mode: CameraMode = 'chase';
   lookBack = false;
   car: CarSpec = CARS.m4;
-  private yaw = 0; private pitch = 0; private widen = 0; private pull = 0; private pullV = 0; private time = 0; private kick = 0; private roll = 0; private surge = 0; private side = 0; private sideV = 0;
+  private yaw = 0; private pitch = 0; private widen = 0; private pull = 0; private pullV = 0; private want = 0; private time = 0; private kick = 0; private roll = 0; private surge = 0; private side = 0; private sideV = 0;
   /** Where the driver's head has been pushed to, and how fast it moves. */
   private readonly head = new THREE.Vector3(); private readonly headV = new THREE.Vector3();
   private ready = false;
@@ -53,11 +55,11 @@ export class CameraRig {
   /** Glides between the menu compositions. The whole car frame is used, so slopes do not change the picture. */
   still(dt: number, pos: THREE.Vector3, rot: THREE.Quaternion, shot: Shot, calm: boolean): void {
     const cam = this.camera, w = shot === 'ring' ? this.beside(cam.aspect) : SHOTS[shot], c = this.frame, k = !this.framed || calm ? 1 : 1 - Math.exp(-dt * 6.5); this.time += dt; this.framed = true;
-    const turn = TURNS.has(shot) ? this.turn : ZERO, wide = cam.aspect, narrow = shot === 'ring' ? 1 : Math.max(1, 1.7 / wide);
+    const turn = TURNS.has(shot) ? this.turn : ZERO, wide = cam.aspect, gate = shot === 'gate', narrow = shot === 'ring' ? 1 : gate ? Math.max(1, 1.05 / wide) : Math.max(1, 1.7 / wide);
     c.yaw += wrap(w.yaw + turn.yaw - c.yaw) * k; c.height += (w.height + turn.pitch * 4 - c.height) * k; c.dist += (w.dist * narrow - c.dist) * k;
     for (const n of ['aim', 'fov', 'x', 'y', 'along'] as const) c[n] += (w[n] - c[n]) * k;
-    this.intro = calm ? 0 : Math.max(0, this.intro - dt / 2.8); const far = this.intro ** 3, dist = c.dist * (1 + 0.6 * far), rise = c.height + far * 1.5;
-    const a = c.yaw - far * 1.15 + (calm || shot === 'ring' || TURNS.has(shot) ? 0 : Math.sin(this.time * 0.13) * 0.045), h = Math.sqrt(Math.max(1, dist ** 2 - rise ** 2));
+    this.intro = calm ? 0 : Math.max(0, this.intro - dt / 2.8); const far = this.intro ** 3, dist = c.dist * (1 + 0.6 * far) * (gate && !calm ? 1 + Math.sin(this.time * 0.22) * 0.025 : 1), rise = c.height + far * (gate ? 0.9 : 1.5);
+    const a = c.yaw - (gate ? 0 : far * 1.15) + (calm || gate || shot === 'ring' || TURNS.has(shot) ? 0 : Math.sin(this.time * 0.13) * 0.045), h = Math.sqrt(Math.max(1, dist ** 2 - rise ** 2));
     eye.set(Math.sin(a) * h, rise - 0.5, Math.cos(a) * h + c.along).applyQuaternion(rot).add(pos); target.set(0, c.aim - 0.5, c.along).applyQuaternion(rot).add(pos);
     cam.up.copy(up); cam.position.copy(eye); cam.lookAt(target); cam.fov = c.fov;
     // Sliding the picture keeps the perspective of the car the same wherever it stands on screen.
@@ -90,14 +92,15 @@ export class CameraRig {
     // Look towards where the car is actually travelling, which shows a slide.
     if (speed > 6) { const vy = Math.atan2(vel.x, -vel.z); yaw += clamp(wrap(vy - yaw), -CAMERA.maxLook, CAMERA.maxLook) * 0.6; }
     const pitch = Math.asin(clamp(f.y, -1, 1));
-    if (!this.ready) { this.yaw = yaw; this.pitch = pitch; this.widen = this.pull = this.pullV = this.kick = this.roll = this.surge = this.side = this.sideV = 0; this.head.set(0, 0, 0); this.headV.set(0, 0, 0); this.ready = true; }
+    if (!this.ready) { this.yaw = yaw; this.pitch = pitch; this.widen = this.pull = this.pullV = this.want = this.kick = this.roll = this.surge = this.side = this.sideV = 0; this.head.set(0, 0, 0); this.headV.set(0, 0, 0); this.ready = true; }
     this.yaw += wrap(yaw - this.yaw) * (1 - Math.exp(-dt * CAMERA.yawRate)); this.pitch += (pitch - this.pitch) * (1 - Math.exp(-dt * 4));
     this.time += dt; this.kick *= Math.exp(-dt * 4.5);
     // The view widens with speed and jumps a little when the car surges.
     this.widen += (clamp((speed - 11) / 74, 0, 1) ** 0.8 * CAMERA.maxWiden * fx - this.widen) * (1 - Math.exp(-dt * 2.4));
     this.surge += (clamp(felt.long * 0.44, -4.2, 5) * fx - this.surge) * (1 - Math.exp(-dt * 5));
     // The arm is a spring: the car runs away from it under power and is caught under braking.
-    const steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps, want = clamp(felt.long * CAMERA.give, -CAMERA.giveMax, CAMERA.giveMax) * calm;
+    const steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps, pulls = felt.long > 0 ? CAMERA.out * (1 - Math.exp(-felt.long / CAMERA.outAt)) : Math.max(felt.long * CAMERA.give, -CAMERA.giveMax);
+    this.want += (pulls * calm - this.want) * (1 - Math.exp(-dt * (pulls < 0 ? 24 : CAMERA.ease))); const want = this.want;
     for (let i = 0; i < steps; i++) {
       this.pullV += ((want - this.pull) * CAMERA.spring - this.pullV * CAMERA.damping) * h; this.pull += this.pullV * h;
       this.sideV += (-this.side * 120 - this.sideV * 13) * h; this.side += this.sideV * h;
@@ -117,7 +120,7 @@ export class CameraRig {
       f.set(Math.sin(dir), 0, -Math.cos(dir));
       const slope = (this.lookBack ? -1 : 1) * Math.tan(this.pitch), dist = c.distance + this.car.body.tailZ - CARS.m4.body.tailZ + this.pull - low * CAMERA.closeIn[mode];
       eye.copy(pos).addScaledVector(f, -dist); eye.y += c.height - low * CAMERA.sink[mode] + (this.car.body.height - CARS.m4.body.height) * 0.6 - 0.5 - slope * dist + this.head.y * 1.6;
-      target.copy(pos).addScaledVector(f, c.ahead); target.y += c.aim - 0.5 + slope * c.ahead + 0.12;
+      target.copy(pos).addScaledVector(f, c.ahead); target.y += c.aim - 0.5 + slope * c.ahead + 0.12 + Math.min(this.pull, 0) * CAMERA.dip;
       eye.x += Math.cos(dir) * (sx - felt.lat * 0.011 * calm); eye.z += Math.sin(dir) * (sx - felt.lat * 0.011 * calm); eye.y += sy;
       // Stay inside the barriers and above the road.
       project(eye.x, eye.z, s, proj); const lim = EDGE - 0.3;

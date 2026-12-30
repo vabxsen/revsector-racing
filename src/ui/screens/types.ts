@@ -9,7 +9,7 @@ import type { RunResult } from '../../sim/game';
 
 export type ScreenName = 'title' | 'menu' | 'car' | 'look' | 'custom' | 'career' | 'map' | 'setup' | 'pause' | 'results' | 'settings' | 'credits' | 'none';
 export type Group = 'graphics' | 'audio' | 'controls' | 'camera' | 'display';
-export interface Stage { car: CarId; s?: number; shot: Shot; }
+export interface Stage { car: CarId; s?: number; d?: number; shot: Shot; }
 export interface ScreenHost {
   store: Store; controls: Controls;
   /** Shows a time of day without saving it. */

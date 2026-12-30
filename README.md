@@ -124,7 +124,7 @@ Tuning is in `src/config/`: cars, vehicle, traffic, scoring, camera, graphics an
 - **Speedometer:** `src/ui/tacho.ts` draws the rev scale and the pedal bars, `src/ui/hud.ts` holds the rest of the driving display.
 - **Shadows:** `src/render/shadows.ts`. `SHADOWS` in `src/config/graphics.ts` sets how sharp each level is and how far it reaches.
 - **Start-up and page changes:** the loading screen is in `src/ui/screens/fault.ts`, the change from page to page in `swap` in `src/ui/screens/index.ts`, and the movements themselves in `src/ui/style.css`. **Reduce motion** in the settings turns them off.
-- **Menu camera:** `SHOTS` in `src/render/camera.ts`.
+- **Menu camera:** `SHOTS` in `src/render/camera.ts`. `gate` is the start screen, and `GATE` in `src/config/routes.ts` is where the car stands for it.
 - **Driving feel:** `src/sim/player.ts` (suspension, steering, wheels), `src/sim/tyre.ts` (grip), `src/config/cars.ts` (each car and the street tune), `src/config/camera.ts` (how the view reacts).
 - **Sense of speed:** `src/render/speed.ts` (motion blur worked out from the distance of every pixel, and dust in the air), `src/config/camera.ts` (widening, drop, tremble and the push of air), and the roadside in `src/render/roadWorld.ts`. Players can turn it down with **Motion blur**, **Speed effect** and **Camera shake**, or off with **Reduce motion**.
 - **Engine sound:** every engine's firing order, pipe lengths, silencer and intake are in `src/config/audio.ts`. `src/audio/engine.ts` works the sound out live from them, on its own audio thread.

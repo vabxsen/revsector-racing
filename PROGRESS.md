@@ -8,11 +8,13 @@ Last updated 29 December 2026. Version 2.4.0 adds a real sense of speed, engine 
 - **New default camera.** Chase stands higher and farther back, so the road ahead can be seen over the roof. The old low view is still there: press C for **Close**.
 - **Simpler main menu.** All seven choices stand still beside the lit arc. Point, use the arrows or the mouse wheel; one click or one Enter opens. The second ring of menus is gone. The garage opens the cars directly, with Customise and Look Around below them.
 - **New speedometer, and no map while driving.** A curved scale with numbers, large speed, gear and two bars for brake and throttle. All of it turns red when it is time to shift. The radar and the next-area text are gone, and so is their setting.
+- **New start screen:** your car seen from behind in the tunnel, tail lights on, with the name on the dark road below it. It looks the same at every time of day, and a click anywhere starts.
+- **Camera under power:** it now falls back clearly when you accelerate (the car gets 12 to 17% smaller, it was 6 to 10%), and still closes in under braking (20 to 25% larger).
 - **Start-up animation:** a light bar fills while the game loads, flares, and the dark opens onto your car while the camera swings in. Any key or click skips it. Pages now fade and slide from one to the next. Reduce motion turns all of it off.
 - **Fewer pauses.** Opening the menu after the title no longer stalls (it did for 130 to 160 ms), because the sound device and the menu pages are prepared while loading. The very first visit to the garage still has one stall of about 0.1 s.
 - The handling, the road, the scoring and all car figures are untouched: the files are identical to the copy in `backup/before-3.0/`.
 - Benchmark, Chrome, 2560x1440, High, with the new shadows: about 146 fps, 99 of 100 frames under 10.1 ms. It was 149.5 fps without them.
-- Checked: 884 of 884 browser checks in Chrome and Edge together, 158 unit tests (123 in the shareable set), 6 supplied tests and 14 Sprints. Eight rounds through every menu left nothing behind.
+- Checked: 884 of 884 browser checks in Chrome and Edge together, 159 unit tests (124 in the shareable set), 6 supplied tests and 14 Sprints. Eight rounds through every menu left nothing behind.
 
 ### Earlier, already on GitHub
 
@@ -24,7 +26,7 @@ Last updated 29 December 2026. Version 2.4.0 adds a real sense of speed, engine 
 - **New speedometer and map, "Tail Light".** The interface is moving away from its Forza-like look, starting here. The rev counter is a light bar shaped like the M4's tail lamps: red as the revs rise, white when it is time to shift. The map shows the road running between two matching lamps. A lamp turns white while a car is right beside you on that side. The next area and its distance stand beside the map.
 - The three designs that were compared are kept in `design/hud/`. They are not part of the game's build.
 - The handling, the road, the scoring and all car figures are untouched.
-- Checked: 900 of 900 browser checks in Chrome and Edge together, 158 unit tests (123 in the shareable set), 6 supplied tests and 14 Sprints. In Edge at 1920x1080 the game ran at 188 FPS with the display and 200, the screen's limit, without it.
+- Checked: 900 of 900 browser checks in Chrome and Edge together, 159 unit tests (124 in the shareable set), 6 supplied tests and 14 Sprints. In Edge at 1920x1080 the game ran at 188 FPS with the display and 200, the screen's limit, without it.
 - The browser checks now run three parts at a time and wait for the game to respond. With four at once the browsers starved each other of the graphics card and checks failed at random.
 
 ## What changed in 2.4.0

@@ -32,5 +32,7 @@ export const ROUTES: Record<RouteId, RouteSpec> = {
 export const ROUTE_IDS = Object.keys(ROUTES) as RouteId[];
 /** Where the car stands behind the menus: on the viaduct, facing the sunset. */
 export const PARKED = { s: 1000, d: 1.825 } as const;
+/** Behind the start screen: in the middle of the road inside the tunnel, where the lamps run to a point. The nearest lane dash hides under the car. */
+export const GATE = { s: TUNNEL.start + 328.5, d: 0 } as const;
 /** Where the main menu looks at the front wheel: on the bridge, with the low sun on the rim. */
 export const WHEEL_SPOT = 20780;
