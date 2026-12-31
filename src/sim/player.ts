@@ -56,6 +56,8 @@ export class PlayerCar {
   readonly pose = newCarPose();
 
   assist: Assist = 'standard';
+  /** After a crash nobody drives: the wheels are locked, point straight on and slide the same way in every direction. */
+  lost = false;
   /** Signed speed along the nose and to the right, m/s. */
   forwardSpeed = 0;
   lateralSpeed = 0;
@@ -142,6 +144,8 @@ export class PlayerCar {
   }
 
   savePrevious(): void { copyCarPose(this.pose, this.prev); }
+  /** Turns the car about its own height axis, rad/s, positive to the left. */
+  twist(rate: number): void { const w = this.body.angvel(), u = this.up; this.body.setAngvel({ x: w.x + u.x * rate, y: w.y + u.y * rate, z: w.z + u.z * rate }, true); }
 
   /** Applies controls and tyre forces. Must run before world.step with the same dt. */
   update(dt: number, input: DriveInput): void {
@@ -166,7 +170,7 @@ export class PlayerCar {
       rate = opposite ? S.counter : target === 0 ? S.release : abs > 40 ? S.riseFast : S.rise;
     }
     this.steerInput = approach(this.steerInput, target, rate * dt);
-    const angle = this.steerAngle(v, input.handbrake); this.pose.steer = -angle;
+    const angle = this.lost ? 0 : this.steerAngle(v, input.handbrake); this.pose.steer = -angle;
 
     this.springs(dt);
     const driven = V.drivetrain.frontDrive, W = this.wheels, help = this.assist === 'standard';
@@ -190,13 +194,14 @@ export class PlayerCar {
       const ax = p.x - com.x, ay = p.y - com.y, az = p.z - com.z;
       const ux = lin.x + ang.y * az - ang.z * ay, uy = lin.y + ang.z * ax - ang.x * az, uz = lin.z + ang.x * ay - ang.y * ax;
       const vx = ux * fx + uy * fy + uz * fz, vy = ux * rx + uy * ry + uz * rz;
-      const peak = grip(w.tyre, w.force) * w.force, roll = Math.max(Math.abs(vx), MIN_ROLL), latSlip = -vy / roll / w.tyre.peakY;
+      const peak = grip(w.tyre, w.force) * w.force * (this.lost ? 0.72 : 1), roll = Math.max(Math.abs(vx), MIN_ROLL), latSlip = -vy / roll / w.tyre.peakY;
       // What the tyre has left for driving and braking once cornering has taken its part.
       const left = Math.sqrt(Math.max(0.12, 1 - curveOf(Math.min(1, Math.abs(latSlip))) ** 2 * 0.9)) * peak * w.radius;
       let stop = wanted;
       if (help && !input.handbrake) { // Anti-lock and traction control: hold the tyre at its peak, and back off hard if it goes past.
         if (abs > 1.5) stop = Math.min(stop, left * (w.long < -1.05 ? 0.55 : 0.985)); torque = clamp(torque, -left, left * (w.long > 1.1 ? 0.5 : 0.985) + Math.max(0, J * this.accel / w.radius)); }
       if (input.handbrake && !w.front) { torque = 0; stop = Math.max(stop, V.brakes.handbrakeForce * w.radius); }
+      if (this.lost) { torque = 0; stop = 1e5; }
       if (throttle === 0 && brake === 0 && abs < 0.4) stop = Math.max(stop, 900);
       let sumX = 0, sumY = 0; const h = dt / SUBSTEPS, stiff = (2 * peak * w.radius * w.radius) / (w.tyre.peakX * roll);
       for (let k = 0; k < SUBSTEPS; k++) {
@@ -223,7 +228,7 @@ export class PlayerCar {
       this.body.applyImpulse(this.tmp, true);
     }
     // Standard assist adds a little yaw damping once the car is really sliding.
-    if (help && !input.handbrake && v > 8 && this.wheelsDown > 2) {
+    if (help && !this.lost && !input.handbrake && v > 8 && this.wheelsDown > 2) {
       const beta = Math.atan2(this.lateralSpeed, v), excess = Math.abs(beta) - V.assist.slipStart;
       if (excess > 0) { const t = clamp(-V.assist.yawDamping * this.yawRate - Math.sign(beta) * excess * V.assist.alignment * 3, -V.assist.maxTorque, V.assist.maxTorque) * dt; this.tmp.x = this.up.x * t; this.tmp.y = this.up.y * t; this.tmp.z = this.up.z * t; this.body.applyTorqueImpulse(this.tmp, true); }
     }

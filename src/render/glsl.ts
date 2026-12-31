@@ -51,7 +51,14 @@ const SUN_LIGHT = /* glsl */ `
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
   if ( directLight.visible && receiveShadow ) directLight.color *= vrSun();
   #endif
+  #ifdef VR_ROUTE
+  // Damp asphalt under a low sun would burn out to a white hole. The glare is held to what an eye or a camera would show.
+  vec3 before = reflectedLight.directSpecular;
+  #endif
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  #ifdef VR_ROUTE
+  vec3 glare = reflectedLight.directSpecular - before; reflectedLight.directSpecular = before + glare / ( 1. + max( glare.r, max( glare.g, glare.b ) ) * 1.15 );
+  #endif
 }
 #endif
 `;
@@ -193,11 +200,13 @@ export function patchRoad<T extends THREE.MeshStandardMaterial>(material: T, pat
     Object.assign(sh.uniforms, shared);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS[space]} varying vec3 vRoad; varying vec2 vHead;\n#ifdef VR_MAT\nattribute vec3 aMat; varying vec3 vMat;\n#endif\n${patch.vertexPars ?? ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_MAIN[space]}\n#ifdef VR_MAT\nvMat=aMat;\n#endif\n${patch.vertex ?? ''}`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_MAIN[space]}\n#ifdef VR_MAT\nvMat=aMat;\n#endif\n${patch.vertex ?? ''}`)
+      // Thin round things look 1.5 m past themselves, or the coarse shadow map draws stripes up every pole.
+      .replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined(VR_MAT) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1\nif(aMat.x>=2.){ vDirectionalShadowCoord[0].z-=.00121; vDirectionalShadowCoord[1].z-=.00121; }\n#endif');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vRoad; varying vec2 vHead; uniform float uTime;\n#ifdef VR_MAT\nvarying vec3 vMat;\n#endif\n${NOISE}\n${LAMPS}\n${patch.pars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${patch.color ?? ''}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n#ifdef VR_MAT\nroughnessFactor=vMat.x;\n#endif\n${patch.rough ?? ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n#ifdef VR_MAT\nroughnessFactor=mod(vMat.x,2.);\n#endif\n${patch.rough ?? ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n#ifdef VR_MAT\nmetalnessFactor=vMat.y;\n#endif\n${patch.metal ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${patch.normal ?? ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n#ifdef VR_MAT\ntotalEmissiveRadiance+=diffuseColor.rgb*vMat.z*mix(uGlow,1.,vrTunnel(vRoad.z));\n#endif\n${patch.emissive ?? ''}
@@ -214,7 +223,7 @@ export function patchRoad<T extends THREE.MeshStandardMaterial>(material: T, pat
           reflectedLight.indirectDiffuse*=open; reflectedLight.indirectSpecular*=mix(open,1.,uInside*t*.5); reflectedLight.directDiffuse*=1.; }`)
       .replace('uniform float uTime;', 'uniform float uTime; uniform float uInside; uniform float uGlow;');
   };
-  material.defines = { ...material.defines, ...patch.defines, VR_FOG_SCALE: `mix(1.,.18,vrTunnel(vRoad.z))`, ...(specular.on ? { VR_LAMP_SPEC: '' } : {}) };
+  material.defines = { ...material.defines, ...patch.defines, VR_ROUTE: '', VR_FOG_SCALE: `mix(1.,.18,vrTunnel(vRoad.z))`, ...(specular.on ? { VR_LAMP_SPEC: '' } : {}) };
   material.customProgramCacheKey = () => patch.key + (specular.on ? 's' : '');
   return material;
 }

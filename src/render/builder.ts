@@ -68,8 +68,8 @@ export class RoadBuilder {
     let first = -1;
     for (let i = 0; i <= sides; i++) {
       const t = (i / sides) * Math.PI * 2, x = u.x * Math.cos(t) + w.x * Math.sin(t), y = u.y * Math.cos(t) + w.y * Math.sin(t), z = u.z * Math.cos(t) + w.z * Math.sin(t);
-      const k = this.vertex(a[0] + z * r0, a[1] + x * r0, a[2] + y * r0, x, y, z, 0, 0, c, rough, metal);
-      this.vertex(b[0] + z * r1, b[1] + x * r1, b[2] + y * r1, x, y, z, 0, 0, c, rough, metal);
+      const k = this.vertex(a[0] + z * r0, a[1] + x * r0, a[2] + y * r0, x, y, z, 0, 0, c, rough + 2, metal); // Roughness above 2 marks a thin round thing, see patchRoad.
+      this.vertex(b[0] + z * r1, b[1] + x * r1, b[2] + y * r1, x, y, z, 0, 0, c, rough + 2, metal);
       if (i) this.quad(first, k, k + 1, first + 1);
       first = k;
     }

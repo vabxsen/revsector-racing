@@ -4,6 +4,22 @@ Last updated 29 December 2026. Version 2.4.0 adds a real sense of speed, engine 
 
 ## After 2.4.0, not packaged yet
 
+### Release polish
+
+- **Crashes.** A crash now spins the car out on locked wheels, in slow motion, with sparks, glass, broken trim and smoke. The camera swings out to show it. The sound is folding metal, plastic and glass. Scraping a wall throws sparks. The result stands at the top, clear of the car.
+- **Fixed: a real crash right after a light touch was ignored** for a moment, and so was leaning on a car that turned into a crash.
+- **City and docks.** Glass towers, ribbon windows, stone fronts, flats with balconies, shop fronts, sheds and roof plant instead of plain blocks. Corrugated containers, real tree crowns, grass, and billboards with five invented posters.
+- **Glare and blur.** The low sun no longer burns out the road, traffic smears less, and lamp posts no longer show stripes.
+- **Driving display.** Time, points, total and what they are made of now sit in one curved panel. The combo burns down along its lower edge. Keys are shown as key caps.
+- **Menus** fill the screen in wide and in tall windows. In tall windows the settings groups are one row of tabs and the map stands above its text.
+- **Controls.** Touch controls for phones and tablets, and gamepad vibration with its own switch.
+- **Fixed: during the opening animation a click beside the small text did nothing.** Now the whole start screen counts from the first moment.
+- **The handling is unchanged.** `src/config/vehicle.ts` and the tyre, steering and spring code are the same. `player.ts` only gained a crashed state that is active for 1.7 seconds after a run has ended.
+- Speed: measured back to back in three places, Chrome, 2560x1440, High, the new version is 2 to 5% slower than the one before it and 8% slower in the city (109 against 118 fps). The 60-second benchmark gave about 118 fps on a warm laptop, 99 of 100 frames under 10.3 ms.
+- Checked: 890 of 890 browser checks in Chrome and Edge together, 161 unit tests (126 in the shareable set), 6 supplied tests and 14 Sprints. Touch was tried with simulated fingers in a phone-sized window, not on a phone. Vibration was not tried on a real gamepad.
+
+### Earlier
+
 - **Real shadows.** The sun and the moon throw shadows of every car, wall, post, sign, building and bridge, sharp near the car and reaching up to 170 m down the road. By night and at sunset the cars also throw shadows from the street lamps they drive under. **Settings, Graphics, Shadows** offers Off, Low, Medium and High, and changes at once. Choosing a quality sets it too.
 - **New default camera.** Chase stands higher and farther back, so the road ahead can be seen over the roof. The old low view is still there: press C for **Close**.
 - **Simpler main menu.** All seven choices stand still beside the lit arc. Point, use the arrows or the mouse wheel; one click or one Enter opens. The second ring of menus is gone. The garage opens the cars directly, with Customise and Look Around below them.

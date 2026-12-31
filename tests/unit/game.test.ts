@@ -88,6 +88,19 @@ describe('road and sprint', () => {
     // Nobody at the wheel: the new run must still have a fair start.
     Object.assign(input, neutralInput()); for (let i = 0; i < 120 * 2; i++) g.tick(input); expect(g.runs).toBe(1);
   });
+  it('spins the car out at a crash, upright and away from the wall, and gives the wheel back after it', () => {
+    for (const way of [1, -1]) {
+      const o = opts({ mode: 'cutup', density: 'none' }), g = new Game(o); g.start(o); g.jump(700, 56); const input = neutralInput(); let turned = 0, up = 1, hit = null as null | { x: number; z: number }, wall = 0;
+      for (let i = 0; i < 120 * 8 && !(hit && g.downed <= 0); i++) { input.throttle = 1; input.steer = g.downed > 0 ? 0 : way; g.tick(input); for (const e of g.events) if (e.type === 'impact' && e.crash) { hit ??= e.at; wall = Math.abs(g.d); } g.events.length = 0; if (g.downed > 0) { turned += g.player.yawRate / 120; up = Math.min(up, g.player.up.y); expect(g.wrongWay).toBe(false); } }
+      expect(hit!.x * way).toBeGreaterThan(0); expect(hit!.z).toBeGreaterThan(1); expect(Math.abs(turned)).toBeGreaterThan(Math.PI * 0.8); expect(up).toBeGreaterThan(0.9); expect(wall).toBeLessThan(EDGE);
+      expect(g.player.lost).toBe(false); expect(g.runs).toBe(1); expect(g.player.speed).toBeGreaterThan(20);
+    }
+  });
+  it('never misses a real crash that follows a light touch', () => {
+    const o = opts({ mode: 'cutup', density: 'none' }), g = new Game(o); g.start(o); g.jump(700, 40); const input = neutralInput(), push = (v: number): void => { const p = g.player, r = p.right, f = p.fwd; p.body.setLinvel({ x: f.x * 40 + r.x * v, y: 0, z: f.z * 40 + r.z * v }, true); };
+    const kinds: boolean[] = []; let ticks = 0, first = 0; for (let i = 0; i < 120 * 14 && g.runs === 0; i++) { ticks++; input.throttle = 0.4; if (!kinds.length) push(0.6); else if (ticks === first + 12) push(9); g.tick(input); for (const e of g.events) if (e.type === 'impact') { if (!kinds.length) first = ticks; kinds.push(e.crash); } g.events.length = 0; }
+    expect(kinds).toEqual([false, true]); expect(g.runs).toBe(1);
+  });
   it('ends a Cut Up run that is driven too slowly, but only once there is something to lose', () => {
     const o = opts({ mode: 'cutup', density: 'normal' }), g = new Game(o); g.start(o); const input = neutralInput(); input.brake = 0.4; for (let i = 0; i < 120 * 8; i++) g.tick(input); expect(g.runs).toBe(0);
     g.scorer.score = 500; for (let i = 0; i < 120 * 5; i++) g.tick(input); expect(g.runs).toBe(1); expect(g.best!.score).toBe(500);

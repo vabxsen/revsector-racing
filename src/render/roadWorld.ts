@@ -8,13 +8,15 @@ import { RoadBuilder } from './builder';
 import type { Profile } from './builder';
 import { patchRoad } from './glsl';
 import { createBuildings, createContainers, createDistantBridge, createTrees } from './scenery';
-import { GANTRIES, createSigns } from './signs';
+import { GANTRIES, createPosters, createSigns } from './signs';
 
 export const SECTION = 200;
 const COUNT = LENGTH / SECTION;
 const C = (r: number, g: number, b: number): THREE.Color => new THREE.Color(r, g, b);
 const STEEL = C(0.26, 0.28, 0.31), DARK = C(0.045, 0.05, 0.058), CONCRETE = C(0.30, 0.30, 0.295), AMBER = C(1, 0.5, 0.08), WHITE = C(1, 0.9, 0.74);
 const inTunnel = (s: number): boolean => s >= TUNNEL.start && s < TUNNEL.end;
+/** Poster faces found while the road is built: distance, side, height of the middle and which poster. */
+const BOARDS: [s: number, d: number, h: number, poster: number][] = [];
 const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 const lampTint = (s: number): THREE.Color =>
@@ -76,6 +78,9 @@ const ROAD_ROUGH = /* glsl */ `
 const WALL_SIDE = /* glsl */ `{ float low=step(vRoad.y,.905)*step(abs(vRoad.x),11.2); float wz=fwidth(vRoad.z); float jo=abs(fract(vRoad.z/5.)-.5)*5.; float jn=smoothstep(2.5-.035-wz,2.5-.02,jo)*min(1.,.08/wz);
   diffuseColor.rgb*=1.-low*.62*jn; float run=smoothstep(.55,.85,vrNoise(vec2(vRoad.z*2.6,1.)))*smoothstep(.1,.9,vRoad.y); diffuseColor.rgb*=1.-low*.30*run;
   float bk=smoothstep(-wz,wz,1.25-abs(fract(vRoad.z/10.+.25)-.5)*10.)*smoothstep(.40,.42,vRoad.y)*smoothstep(.80,.78,vRoad.y)*low*(.72+.28*vrNoise(vRoad.zy*vec2(3.,9.))); vec3 pc=mod(floor(vRoad.z/10.+.25),2.)<.5?vec3(.66,.65,.60):vec3(.62,.20,.05); diffuseColor.rgb=mix(diffuseColor.rgb,pc,bk*.72); }`;
+const LAND = /* glsl */ `{ vec2 g=vRoad.xz; float big=vrFbm(g*vec2(.021,.013)), mid=vrFbm(g*.11+9.), fine=vrNoise(g*vec2(2.3,1.9)); float near=1.-smoothstep(.15,1.2,max(fwidth(g.x),fwidth(g.y)));
+  vec3 grass=mix(vec3(.060,.085,.028),vec3(.115,.125,.045),smoothstep(.35,.65,mid)); grass=mix(grass,vec3(.19,.165,.080),smoothstep(.52,.72,big)*.7); grass=mix(grass,vec3(.13,.10,.07),smoothstep(.66,.80,mid)*.8);
+  diffuseColor.rgb=grass*(1.-.45*near*(fine-.35))*(.85+.3*vrNoise(g*.5)); }`;
 const TILES = /* glsl */ `
   float hh=vRoad.y; vec2 tq=vec2(vRoad.z/.6,hh/.3); vec2 tw=fwidth(tq); vec2 tg=abs(fract(tq)-.5);
   float line=max(smoothstep(.5-.03-tw.x,.5-.02,tg.x)*clamp(1.-tw.x*2.,0.,1.),smoothstep(.5-.05-tw.y,.5-.03,tg.y)*clamp(1.-tw.y*2.,0.,1.));
@@ -96,7 +101,8 @@ export function createRoadWorld3D(road: SurfaceMaps, wall: SurfaceMaps, quality:
   }, { on: false });
   const partMat = patchRoad(new THREE.MeshStandardMaterial({ vertexColors: true }), { key: 'part', defines: { VR_MAT: '' } }, { on: false });
   const tileMat = patchRoad(new THREE.MeshStandardMaterial({ roughness: 0.38 }), { key: 'tile', color: TILES, rough: 'roughnessFactor=mix(.85,.30+.4*line,tiled);' }, spec);
-  const landMat = new THREE.MeshStandardMaterial({ color: C(0.028, 0.034, 0.030), roughness: 1 });
+  // Grass with dry patches and bare soil. It has no gloss, or a low sun would turn whole hills to sand.
+  const landMat = patchRoad(new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 0.6 }), { key: 'land', color: LAND, normal: 'normal=normalize(normal+(viewMatrix*vec4(vrNoise(vRoad.xz*1.7)-.5,0.,vrNoise(vRoad.zx*1.9)-.5,0.)).xyz*.55*(1.-smoothstep(.2,1.4,fwidth(vRoad.z))));' }, { on: false });
 
   const group = new THREE.Group();
   const sections: { near: THREE.Mesh[]; far: THREE.Mesh[] }[] = [];
@@ -121,7 +127,7 @@ export function createRoadWorld3D(road: SurfaceMaps, wall: SurfaceMaps, quality:
       const mesh = new THREE.Mesh(land, landMat); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; group.add(mesh); far.push(mesh); }
     sections.push({ near, far });
   }
-  const scenery: { mesh: THREE.Object3D; s: number; reach: number }[] = [...createBuildings(), ...createContainers(partMat), ...createSigns(), ...createTrees()];
+  const scenery: { mesh: THREE.Object3D; s: number; reach: number }[] = [...createBuildings(), ...createContainers(partMat), ...createSigns(), ...createPosters(BOARDS), ...createTrees()];
   for (const e of scenery) { group.add(e.mesh); e.mesh.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true; }); }
   // Walls are open shells, so both of their sides must stop the light.
   for (const m of [wallMat, tileMat]) m.shadowSide = THREE.DoubleSide;
@@ -227,10 +233,11 @@ function buildSection(index: number, s0: number, s1: number, walls: RoadBuilder,
   for (const x of FLYOVERS) if (x >= s0 && x < s1) flyover(walls, parts, x);
   if (mid > DISTRICTS.freight && mid < DISTRICTS.approach && index % 5 < 2) for (let s = s0 + 2; s < s1; s += 4) { const d = out(-1, EDGE + 0.45); parts.box(s, d, 0.9, 0.14, 0.14, 3.1, DARK, 0.5, 0.6); parts.box(s + 2, d, 1.45, 3.8, 0.05, 2.5, rng.next() < 0.1 ? C(0.12, 0.10, 0.09) : C(0.075, 0.10, 0.115), 0.35, 0.2); }
   if (city && index % 4 === 1) for (let s = s0 + 2; s < s1; s += 4) { parts.box(s, EDGE + 0.45, 0.9, 0.12, 0.12, 2.3, STEEL, 0.4, 0.8); parts.box(s + 2, EDGE + 0.45, 1.5, 3.8, 0.04, 1.6, C(0.05, 0.10, 0.12), 0.08, 0.4); }
-  // Lit roadside panels in the city: plain colour fields, no words.
+  // Lit posters in the city. The faces are hung by createPosters.
   if (city) for (const m of [-1, 1]) if (rng.next() < 0.8) {
-    const s = s0 + rng.range(20, 180), d = out(m, EDGE + 7), tint = [C(1, 0.12, 0.45), C(0.05, 0.75, 1), C(1, 0.62, 0.08), C(0.35, 1, 0.3), C(0.55, 0.25, 1)][rng.int(5)]!;
-    parts.tube([s, d, -7], [s, d, 11], 0.35, 0.3, 6, POST); parts.box(s, d, 10.5, 0.5, 9, 5, DARK, 0.5, 0.3); parts.box(s - 0.3, d, 10.8, 0.06, 8.5, 4.4, tint, 0.4, 0, 2.1); parts.box(s - 0.35, d - 1.8, 11.6, 0.06, 3.2, 1.1, WHITE, 0.4, 0, 3);
+    const s = s0 + rng.range(20, 180), d = out(m, EDGE + 7), poster = rng.int(5); BOARDS.push([s - 0.32, d, 13, poster]);
+    for (const x of [-3.4, -1.1, 1.1, 3.4]) parts.box(s - 0.9, d + x, 15.7, 1.3, 0.12, 0.1, DARK, 0.5, 0.4);
+    parts.tube([s, d, -7], [s, d, 11], 0.35, 0.3, 6, POST); parts.box(s, d, 10.5, 0.5, 9, 5, DARK, 0.5, 0.3); 
   }
   if (mid > DISTRICTS.span) for (const y of [20700, 22400]) pylon(parts, y, s0, s1);
   if (mid < DISTRICTS.freight && index % 2 === 0) parts.box(s0 + 40, EDGE + 0.5, 1.4, 0.7, 0.5, 1.2, C(0.35, 0.36, 0.34), 0.6, 0.3); // service cabinet

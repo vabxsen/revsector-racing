@@ -63,6 +63,8 @@ Only the chosen car's full model is loaded. All of them except the M4 also appea
 
 Driving keys can be changed in Settings, under Controls. Gamepad buttons are fixed. Only pads that the browser reports in its standard layout are used.
 
+On a touch screen, slide a thumb anywhere on the left to steer and hold **Go** or **Brake** on the right. The buttons for the camera and for pause are at the top right.
+
 ## Career
 
 Every run you finish earns experience (XP). Open **Career** in the main menu:
@@ -145,7 +147,7 @@ Read the notes on the car models in [ASSETS.md](ASSETS.md) before publishing.
 
 ## Limits
 
-- Desktop only, no touch controls. WebGL 2 is required.
+- WebGL 2 is required. Phones and tablets can drive with thumbs, but the game was only tried in a phone-sized window on a computer, never on a real phone.
 - The Carrera 4S and Countach models have no usable interior, so they have no cockpit view.
 - The cockpit's own dials do not move. The steering wheel turns in five cars. The 930's model only has part of a wheel, so it stays still.
 - Cars do not show damage, and tyres do not wear or heat up.

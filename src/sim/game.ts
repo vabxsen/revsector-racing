@@ -6,7 +6,7 @@ import { Autopilot } from './autopilot';
 import { neutralInput } from './input';
 import type { DriveInput } from './input';
 import { DT } from './loop';
-import { Rng, basisQuat } from './math';
+import { Rng, basisQuat, clamp } from './math';
 import type { Quat } from './math';
 import { PlayerCar } from './player';
 import type { Assist } from './player';
@@ -14,6 +14,7 @@ import { LANE_CENTERS, LENGTH, deltaS, laneOf, newPose, project, projectAnywhere
 import { PassScorer } from './scoring';
 import type { PassAward } from './scoring';
 import { Traffic } from './traffic';
+import type { TrafficVehicle } from './traffic';
 import { createRoadWorld } from './world';
 import type { PhysicsWorld } from './world';
 
@@ -24,7 +25,7 @@ export type Phase = 'attract' | 'running' | 'finished';
 
 export type GameEvent =
   | { type: 'pass'; award: PassAward }
-  | { type: 'impact'; intensity: number; with: 'wall' | 'traffic'; side: number }
+  | { type: 'impact'; intensity: number; with: 'wall' | 'traffic'; side: number; /** Where on the car, m from its middle: to the right and forwards. */ at: { x: number; z: number }; /** Ends the run or stops the car: the big one. */ crash: boolean }
   | { type: 'recover'; penalty: number }
   /** A Cut Up run is over: by a crash, or by driving too slowly. */
   | { type: 'over'; reason: 'crash' | 'slow'; run: Run }
@@ -62,6 +63,8 @@ export class Game {
   s = START_S; d = 0; progress = 0;
   roadSpeed = 0;
   scraping = 0;
+  /** Which side is being scraped along: -1 left, 1 right. */
+  scrapeSide = 0;
   /** Cut Up: seconds left of the crash, before the next run rolls. */
   downed = 0;
   /** Cut Up: seconds spent below the minimum speed. */
@@ -135,7 +138,7 @@ export class Game {
     const lane = this.traffic.safeLane(laneOf(this.proj.d));
     this.progress += Math.min(0, deltaS(this.s, s));
     this.putOnRoad(Math.abs(deltaS(this.s, s)) > 0 && deltaS(this.s, s) > 0 ? this.s : s, LANE_CENTERS[lane]!, (this.options.mode === 'cutup' ? 110 : 80) / 3.6);
-    this.scorer.cancelPending(); this.touching.clear(); this.stuck = 0;
+    this.scorer.cancelPending(); this.touching.clear(); this.stuck = 0; player.lost = false;
     const penalty = this.phase === 'running' && this.options.mode === 'sprint' ? SCORING.recoveryPenalty : 0;
     this.penalty += penalty;
     if (this.phase === 'running') this.events.push({ type: 'recover', penalty });
@@ -156,7 +159,8 @@ export class Game {
     player.savePrevious(); traffic.savePrevious();
     let drive = input;
     if (this.downed > 0) { // The car is a passenger until the next run rolls.
-      this.downed -= DT; drive = this.auto; Object.assign(this.auto, neutralInput(), { brake: 0.5 });
+      this.downed -= DT; drive = this.auto; Object.assign(this.auto, neutralInput(), { brake: 0.3 });
+      if (player.lost && this.downed > 0.7 && player.yawRate * this.whirl < this.whirl * this.whirl) player.twist(Math.sign(this.whirl) * 11 * DT);
       if (this.downed <= 0) { traffic.clearAround(70, 130); this.recover(); this.events.pop(); this.runFrom = this.progress; this.runTime = 0; drive = input; }
     }
     if (this.phase !== 'running') {
@@ -171,13 +175,13 @@ export class Game {
     const vx = player.velocity.x, vy = player.velocity.y, vz = player.velocity.z;
     physics.world.step(physics.events);
     player.afterStep(DT); traffic.afterStep();
-    this.collisions(Math.hypot(player.velocity.x - vx, (player.velocity.y - vy) * 0.3, player.velocity.z - vz));
+    this.collisions(Math.hypot(player.velocity.x - vx, (player.velocity.y - vy) * 0.3, player.velocity.z - vz), player.velocity.x - vx, player.velocity.z - vz);
     this.advance();
     this.ticks++;
   }
 
-  private collisions(dv: number): void {
-    const { player, traffic, physics } = this;
+  private collisions(dv: number, dx: number, dz: number): void {
+    const { player, traffic, physics } = this; let hit: { v: TrafficVehicle | undefined } | null = null;
     this.impactCooldown = Math.max(0, this.impactCooldown - DT);
     physics.events.drainCollisionEvents((a, b, started) => {
       const mine = player.colliders.some((c) => c.handle === a) ? b : player.colliders.some((c) => c.handle === b) ? a : -1;
@@ -194,14 +198,33 @@ export class Game {
       if (v) traffic.strike(v);
       if (this.phase !== 'running') return;
       if (this.options.mode !== 'cutup') this.scorer.contact(v); else if (v) this.scorer.contact(v); else this.scorer.breakChain();
-      if (this.impactCooldown > 0 || this.downed > 0) return;
-      this.impactCooldown = SCORING.impactCooldown; this.impacts++;
-      const side = v ? Math.sign((v.pose.pos.x - player.pose.pos.x) * player.right.x + (v.pose.pos.z - player.pose.pos.z) * player.right.z) : Math.sign(this.d);
-      this.events.push({ type: 'impact', intensity: dv, with: v ? 'traffic' : 'wall', side });
-      if (this.options.mode === 'cutup') { if (dv >= SCORING.crash) this.over('crash'); else this.events.push({ type: 'tap', lost: this.scorer.tap(SCORING.tapCost) }); }
+      if (!hit?.v) hit = { v }; this.lastHit = v;
     });
+    // Cars that lean on each other can turn into a real crash without letting go first.
+    if (!hit && this.touching.size > 0 && dv >= SCORING.crash && this.phase === 'running') hit = { v: this.lastHit?.active ? this.lastHit : undefined };
+    if (hit) this.struck(dv, dx, dz, (hit as { v: TrafficVehicle | undefined }).v);
     this.scraping = this.touching.size > 0 ? player.speed : 0;
   }
+  private lastHit: TrafficVehicle | undefined;
+
+  private struck(dv: number, dx: number, dz: number, v: TrafficVehicle | undefined): void {
+    const { player } = this, { right, fwd } = player, b = player.spec.body, crash = dv >= SCORING.crash;
+    // Straight after a light touch only a real crash counts. The pause must never swallow one.
+    if (this.downed > 0 || (this.impactCooldown > 0 && !(crash && !this.bang))) return;
+    this.impactCooldown = SCORING.impactCooldown; this.impacts++; this.bang = crash;
+    // The point of the car that touched: towards the other car, or the corner that is nearest to the wall.
+    const px = v ? v.pose.pos.x - player.pose.pos.x : 0, pz = v ? v.pose.pos.z - player.pose.pos.z : 0, out = Math.sign(this.d) || 1, nose = fwd.x * pose.rx + fwd.z * pose.rz;
+    const x = v ? clamp(px * right.x + pz * right.z, -b.halfWidth, b.halfWidth) : out * b.halfWidth, z = v ? clamp(px * fwd.x + pz * fwd.z, -b.tailZ, -b.noseZ) : nose * out > -0.02 ? -b.noseZ : -b.tailZ, side = Math.sign(x) || 1;
+    this.scrapeSide = side; this.events.push({ type: 'impact', intensity: dv, with: v ? 'traffic' : 'wall', side, at: { x, z }, crash });
+    if (this.options.mode !== 'cutup') return;
+    if (!crash) { this.events.push({ type: 'tap', lost: this.scorer.tap(SCORING.tapCost) }); return; }
+    // A run that is over is over: the blow turns the car round the way it pushed, and it slides out on locked wheels.
+    const r = dx * right.x + dz * right.z, f = dx * fwd.x + dz * fwd.z, turn = ((z * r - x * f) * player.spec.physics.mass) / player.spec.physics.inertia.y, way = Math.sign(turn) || -side;
+    player.lost = true; if (!v) { const k = -out * clamp(dv * 1.1, 4, 6), w = player.body.linvel(); player.body.setLinvel({ x: w.x + pose.rx * k, y: w.y + 0.9, z: w.z + pose.rz * k }, true); } this.whirl = -way * clamp(Math.abs(turn) * 0.8, 1.7, 2.6); player.twist(this.whirl); this.over('crash');
+  }
+  private bang = false;
+  /** How fast the crashed car wants to turn, rad/s. The wall it leans on may not stop the spin at once. */
+  private whirl = 0;
 
   private advance(): void {
     const { player } = this, p = player.pose.pos;
@@ -210,7 +233,7 @@ export class Game {
     if (Math.abs(ds) < 5) { this.progress += ds; this.s = this.proj.s; this.d = this.proj.d; }
     sampleRoad(this.s, 0, pose);
     this.roadSpeed = player.velocity.x * pose.fx + player.velocity.y * pose.fy + player.velocity.z * pose.fz;
-    this.wrongWay = player.fwd.x * pose.fx + player.fwd.z * pose.fz < -0.3;
+    this.wrongWay = this.downed <= 0 && player.fwd.x * pose.fx + player.fwd.z * pose.fz < -0.3;
 
     const lost = p.y < pose.y - 4 || Math.abs(this.d) > 14, rolled = player.up.y < 0.35;
     this.stuck = rolled ? this.stuck + DT : 0;

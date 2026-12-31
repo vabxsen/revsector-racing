@@ -65,6 +65,9 @@ export class GameAudio {
   /** Silences and stops the clock while the tab is hidden. */
   setActive(on: boolean): void { this.active = on; if (this.ctx) void (on ? this.ctx.resume() : this.ctx.suspend()).catch(() => undefined); }
   /** Silences the car and the road while a run is paused. Interface sounds stay. */
+  private dull!: BiquadFilterNode;
+  /** Closes the ears while time runs slowly, 0 to 1. */
+  slow(k: number): void { if (this.ctx) this.ramp(this.dull.frequency, 20000 * 0.03 ** clamp(k, 0, 1), 0.04); }
   duck(on: boolean): void { this.ducked = on; if (this.ctx) this.ramp(this.world.gain, on ? 0 : 1, on ? 0.05 : 0.12); }
   setLevels(l: Levels): void { this.levels = { master: l.master, engine: l.engine, effects: l.effects, traffic: l.traffic, interface: l.interface, muted: l.muted }; if (this.ctx) { this.ramp(this.master.gain, l.muted ? 0 : l.master ** 1.6, 0.04); this.ramp(this.engine.gain, l.engine ** 1.5, 0.05); this.ramp(this.effects.gain, l.effects ** 1.5, 0.05); this.ramp(this.traffics.gain, l.traffic ** 1.5, 0.05); this.ramp(this.touch.gain, l.interface ** 1.5, 0.02); } }
   private ramp(p: AudioParam, v: number, t = 0.05): void { p.setTargetAtTime(v, this.ctx!.currentTime, t); }
@@ -77,7 +80,7 @@ export class GameAudio {
   private build(): void {
     this.open(); const c = this.ctx = this.early ?? new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }), sound = (name: string): Float32Array => this.sounds!.get(name)!;
     const limiter = this.node(c.createDynamicsCompressor()); limiter.threshold.value = -7; limiter.knee.value = 6; limiter.ratio.value = 14; limiter.attack.value = 0.003; limiter.release.value = 0.16; limiter.connect(c.destination);
-    this.master = this.gain(0, limiter); this.world = this.gain(this.ducked ? 0 : 1, this.master); this.touch = this.gain(0, this.master);
+    this.master = this.gain(0, limiter); this.dull = this.filter('lowpass', 20000, 0.4, this.master); this.world = this.gain(this.ducked ? 0 : 1, this.dull); this.touch = this.gain(0, this.master);
     const dry = this.gain(1, this.world), verb = this.node(this.hall ?? c.createConvolver()); if (!verb.buffer) { verb.normalize = true; verb.buffer = this.buffer(sound('left'), sound('right')); } verb.connect(this.world);
     this.wet = this.gain(0, verb);
     const bus = (): GainNode => { const g = this.gain(1, dry); g.connect(this.wet); return g; };
@@ -132,7 +135,7 @@ export class GameAudio {
     }
   }
 
-  private readonly burstEnds: number[] = Array.from({ length: 14 }, () => 0);
+  private readonly burstEnds: number[] = Array.from({ length: 24 }, () => 0);
   /** One short shaped noise, the building block of pops, valves, whooshes and joints. */
   private burst(o: { type: BiquadFilterType; from: number; to: number; q: number; level: number; attack: number; length: number; pan?: number; rate?: number; panTo?: number }, bus: GainNode, delay = 0): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
@@ -163,9 +166,16 @@ export class GameAudio {
     this.wasThrottle += (Math.max(d.load, 0) - this.wasThrottle) * (1 - Math.exp(-dt * 7));
   }
 
-  impact(intensity: number, side: number): void {
+  /** Bodywork folding, plastic snapping and glass coming down, made of short shaped noises. */
+  private crunch(k: number, side: number): void {
+    const pan = side * 0.4, r = Math.random; this.burst({ type: 'lowpass', from: 190, to: 42, q: 2.2, level: 2.1 * k, attack: 0.004, length: 0.42, pan }, this.effects);
+    for (let i = 0; i < 5; i++) { const hz = 380 + r() * 1900; this.burst({ type: 'bandpass', from: hz, to: hz * 0.5, q: 5 + r() * 6, level: (1.5 - i * 0.2) * k, attack: 0.003, length: 0.07 + r() * 0.16, pan, rate: 0.6 + r() * 0.6 }, this.effects, i * 0.035 + r() * 0.03); }
+    for (let i = 0; i < 5; i++) { const hz = 4200 + r() * 5200; this.burst({ type: 'bandpass', from: hz, to: hz * 0.86, q: 13, level: (0.62 - i * 0.07) * k, attack: 0.002, length: 0.05 + r() * 0.12, pan: pan + (r() - 0.5) * 0.7, rate: 1.4 }, this.effects, 0.1 + i * 0.09 + r() * 0.07); }
+  }
+  impact(intensity: number, side: number, crash = false): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const c = this.ctx, t = c.currentTime, slot = this.impactEnds.findIndex((e) => e <= t); if (slot < 0) return;
+    if (crash) this.crunch(clamp(intensity / 9, 0.5, 1), side);
     const k = clamp(intensity / 9, 0.08, 1), pan = c.createStereoPanner(); pan.pan.value = side * 0.5; pan.connect(this.effects);
     const s = c.createBufferSource(); s.buffer = this.noise; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(900 + k * 5200, t); f.frequency.exponentialRampToValueAtTime(180, t + 0.35);
     const g = c.createGain(); g.gain.setValueAtTime(k * 1.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28 + k * 0.4); s.connect(f).connect(g).connect(pan);

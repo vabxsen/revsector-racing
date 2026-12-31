@@ -40,6 +40,9 @@ export class CameraRig {
   private frame: Frame = { ...SHOTS.hero }; private framed = false;
   /** Turning the car over in the inspection view, radians. */
   readonly turn = { yaw: 0, pitch: 0 };
+  /** Time since the crash that ended a run, s, and the side it came from. Below zero there is none. */
+  private fell = -1; private fellSide = 1; private away = 0;
+  crash(side: number): void { this.fell = 0; this.fellSide = side; this.kick = 1; }
   /** 1 when the first picture opens, then down to 0 while the camera swings in to its place. */
   intro = 0;
   snap(): void { this.ready = false; }
@@ -92,7 +95,9 @@ export class CameraRig {
     // Look towards where the car is actually travelling, which shows a slide.
     if (speed > 6) { const vy = Math.atan2(vel.x, -vel.z); yaw += clamp(wrap(vy - yaw), -CAMERA.maxLook, CAMERA.maxLook) * 0.6; }
     const pitch = Math.asin(clamp(f.y, -1, 1));
-    if (!this.ready) { this.yaw = yaw; this.pitch = pitch; this.widen = this.pull = this.pullV = this.want = this.kick = this.roll = this.surge = this.side = this.sideV = 0; this.head.set(0, 0, 0); this.headV.set(0, 0, 0); this.ready = true; }
+    if (!this.ready) { this.yaw = yaw; this.pitch = pitch; this.widen = this.pull = this.pullV = this.want = this.kick = this.roll = this.surge = this.side = this.sideV = 0; this.head.set(0, 0, 0); this.headV.set(0, 0, 0); this.fell = -1; this.away = 0; this.ready = true; }
+    // After a crash the camera lets go of the nose. It keeps to the way the car slides, swings out to the side that was hit and drops, so the spin can be seen.
+    if (this.fell >= 0) { this.fell += dt; if (speed > 3) yaw = Math.atan2(vel.x, -vel.z); else yaw = this.yaw; } this.away += ((this.fell >= 0 ? calm : 0) - this.away) * (1 - Math.exp(-dt * 11));
     this.yaw += wrap(yaw - this.yaw) * (1 - Math.exp(-dt * CAMERA.yawRate)); this.pitch += (pitch - this.pitch) * (1 - Math.exp(-dt * 4));
     this.time += dt; this.kick *= Math.exp(-dt * 4.5);
     // The view widens with speed and jumps a little when the car surges.
@@ -116,11 +121,11 @@ export class CameraRig {
     let fov = o.fov + this.widen + this.surge;
     const mode = this.mode;
     if (mode === 'chase' || mode === 'close') {
-      const c = CAMERA[mode], dir = this.lookBack ? this.yaw + Math.PI : this.yaw, low = clamp(speed / 85, 0, 1) * fx;
+      const c = CAMERA[mode], dir = this.lookBack ? this.yaw + Math.PI : this.yaw + this.away * this.fellSide * 0.5, low = clamp(speed / 85, 0, 1) * fx;
       f.set(Math.sin(dir), 0, -Math.cos(dir));
-      const slope = (this.lookBack ? -1 : 1) * Math.tan(this.pitch), dist = c.distance + this.car.body.tailZ - CARS.m4.body.tailZ + this.pull - low * CAMERA.closeIn[mode];
-      eye.copy(pos).addScaledVector(f, -dist); eye.y += c.height - low * CAMERA.sink[mode] + (this.car.body.height - CARS.m4.body.height) * 0.6 - 0.5 - slope * dist + this.head.y * 1.6;
-      target.copy(pos).addScaledVector(f, c.ahead); target.y += c.aim - 0.5 + slope * c.ahead + 0.12 + Math.min(this.pull, 0) * CAMERA.dip;
+      const slope = (this.lookBack ? -1 : 1) * Math.tan(this.pitch), dist = c.distance + this.car.body.tailZ - CARS.m4.body.tailZ + this.pull - low * CAMERA.closeIn[mode] + this.away * 0.9;
+      eye.copy(pos).addScaledVector(f, -dist); eye.y += c.height - low * CAMERA.sink[mode] - this.away * 0.9 + (this.car.body.height - CARS.m4.body.height) * 0.6 - 0.5 - slope * dist + this.head.y * 1.6;
+      target.copy(pos).addScaledVector(f, c.ahead * (1 - this.away * 0.86)); target.y += c.aim - 0.5 + slope * c.ahead + 0.12 + Math.min(this.pull, 0) * CAMERA.dip;
       eye.x += Math.cos(dir) * (sx - felt.lat * 0.011 * calm); eye.z += Math.sin(dir) * (sx - felt.lat * 0.011 * calm); eye.y += sy;
       // Stay inside the barriers and above the road.
       project(eye.x, eye.z, s, proj); const lim = EDGE - 0.3;

@@ -48,13 +48,23 @@ export class Controls {
     addEventListener('gamepadconnected', (e) => { if (e.gamepad.mapping === 'standard') { this.pad = e.gamepad.index; this.padName = e.gamepad.id; } });
     addEventListener('gamepaddisconnected', (e) => { if (e.gamepad.index !== this.pad) return; this.pad = -1; this.padName = ''; this.pressed.clear(); this.stale.clear(); const live = this.lastPad > performance.now() - 8000; this.release(); if (live) this.onPadLost(); });
   }
-  release(): void { this.held.clear(); Object.assign(this.drive, neutralInput()); this.lookBack = false; }
+  release(): void { this.held.clear(); this.touch.steer = this.touch.throttle = this.touch.brake = 0; Object.assign(this.drive, neutralInput()); this.lookBack = false; }
+
+  /** What the thumbs on a touch screen ask for. */
+  readonly touch = { on: false, steer: 0, throttle: 0, brake: 0 };
+  rumble = true; private shaking = 0;
+  /** Shakes the gamepad: the slow heavy motor and the fast light one, 0 to 1, for so many ms. A strong shake is not cut short by a weak one. */
+  shake(heavy: number, light: number, ms: number): void {
+    const p = this.gamepad, now = performance.now(), power = Math.max(heavy, light); if (!this.rumble || !p?.vibrationActuator || this.lastPad < now - 8000 || (now < this.shaking && power < 0.5)) return;
+    this.shaking = now + ms * 0.8; void p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, heavy), weakMagnitude: Math.min(1, light) }).catch(() => undefined);
+  }
 
   /** Reads devices once per frame. */
   poll(): void {
     const h = (a: (typeof HELD)[number]): boolean => this.keys[a].some((c) => this.held.has(c)), o = this.drive;
     o.throttle = h('throttle') ? 1 : 0; o.brake = h('brake') ? 1 : 0; o.handbrake = h('handbrake'); o.analog = false;
     o.steer = ((h('right') ? 1 : 0) - (h('left') ? 1 : 0)) * Math.min(1, this.sensitivity); this.lookBack = h('lookBack');
+    const f = this.touch; if (f.on && this.driving) { o.throttle = Math.max(o.throttle, f.throttle); o.brake = Math.max(o.brake, f.brake); if (f.steer !== 0) { o.steer = Math.sign(f.steer) * Math.min(1, Math.abs(f.steer) ** 1.4 * this.sensitivity); o.analog = true; } }
     const pads = navigator.getGamepads?.() ?? [];
     const good = (g: Gamepad | null | undefined): g is Gamepad => !!g?.connected && g.mapping === 'standard';
     const mine = this.pad >= 0 ? pads[this.pad] : null, p = this.gamepad = good(mine) ? mine : pads.find(good) ?? null; this.oddPad = p ? '' : pads.find((g) => g?.connected)?.id ?? '';

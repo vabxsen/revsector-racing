@@ -12,7 +12,7 @@ import type { Group, Page } from './types';
 
 const GROUPS: readonly (readonly [Group, string])[] = [['graphics', 'Graphics'], ['audio', 'Audio'], ['controls', 'Controls'], ['camera', 'Camera'], ['display', 'Display']];
 const KEYS: Record<Group, readonly (keyof Settings)[]> = {
-  graphics: ['quality', 'resolution', 'dynamic', 'cap', 'shadows', 'reflections', 'motionBlur'], audio: ['master', 'engine', 'effects', 'traffic', 'interface', 'muted'], controls: ['sensitivity', 'deadZone'],
+  graphics: ['quality', 'resolution', 'dynamic', 'cap', 'shadows', 'reflections', 'motionBlur'], audio: ['master', 'engine', 'effects', 'traffic', 'interface', 'muted'], controls: ['sensitivity', 'deadZone', 'rumble'],
   camera: ['camera', 'fov', 'shake', 'speedEffects'], display: ['units', 'hud', 'hudScale', 'cues', 'goals', 'contrast', 'reducedMotion'],
 };
 let open: Group = 'graphics';
@@ -60,7 +60,7 @@ export function settingsScreen(ui: Screens): Page {
       return row(label, 'Choose a key to replace it. If another action already uses the new key, the two swap.', { node: el('div', { class: 'keys' }, slot(0), slot(1)) });
     };
     const p = controls.gamepad ? 'Connected' : controls.oddPad ? 'Not supported' : 'Not connected', note = controls.oddPad ? `The browser does not know the button layout of ${controls.oddPad}, so the game ignores it.` : 'Right trigger accelerates, left trigger brakes, left stick steers. A handbrake, B look back, X recover, Y camera, Menu pauses. These buttons cannot be changed.';
-    return [...BIND_NAMES.map(keyRow), num('sensitivity', 'Steering sensitivity', 'How strongly the car answers to the stick or keys.', 0.5, 1.6, 0.05, pct), row('Gamepad', note, p), num('deadZone', 'Gamepad dead zone', 'How far the stick must move before the car steers. Raise it if the car drifts by itself.', 0, 0.4, 0.01, pct)];
+    return [...BIND_NAMES.map(keyRow), num('sensitivity', 'Steering sensitivity', 'How strongly the car answers to the stick or keys.', 0.5, 1.6, 0.05, pct), row('Gamepad', note, p), num('deadZone', 'Gamepad dead zone', 'How far the stick must move before the car steers. Raise it if the car drifts by itself.', 0, 0.4, 0.01, pct), yes('rumble', 'Gamepad vibration', 'Shakes the gamepad when you hit or scrape something.')];
   };
   const camera = (): HTMLElement[] => { const car = CARS[s.car], inside = !!car.cockpit; return [pick('camera', 'Camera view', inside ? 'The view you start with. You can also change it while driving.' : `The view you start with. The ${car.name} model has no interior, so it has no cockpit view.`, CAMERAS.filter(([m]) => inside || m !== 'cockpit'), () => (s.camera === 'cockpit' && !inside ? 'bonnet' : s.camera)),
     num('fov', 'Field of view', 'Wider shows more road and feels faster. Narrower brings distant cars closer.', 45, 75, 1, (v) => `${v}°`), num('shake', 'Camera shake', 'Movement from the road surface, knocks and wind at high speed.', 0, 1, 0.05, pct), num('speedEffects', 'Speed effect', 'How much the view widens and drops as you go faster, and how much dust rushes by.', 0, 1, 0.05, pct)]; };

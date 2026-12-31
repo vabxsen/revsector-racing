@@ -20,15 +20,17 @@ export interface Settings extends Setup {
   camera: CameraMode; motionBlur: number;
   quality: QualityName; resolution: number; dynamic: boolean; cap: FrameCap; shadows: ShadowLevel; reflections: boolean;
   fov: number; shake: number; speedEffects: number; reducedMotion: boolean;
-  sensitivity: number; deadZone: number;
+  sensitivity: number; deadZone: number; rumble: boolean;
   master: number; engine: number; /** Road, wind, tyres and impacts. */ effects: number; traffic: number; interface: number; muted: boolean;
   units: 'kmh' | 'mph'; hud: 'full' | 'minimal'; hudScale: number; cues: boolean; /** Shows the nearest challenge of the day while driving. */ goals: boolean; contrast: 'soft' | 'solid';
 }
+/** Phones and tablets start on a lighter picture. */
+export const handheld = (): boolean => matchMedia('(pointer: coarse) and (hover: none)').matches;
 export const defaults = (): Settings => ({
   car: 'm4', route: 'saltmere', mode: 'cutup', density: 'normal', assist: 'standard', tune: 'street', camera: 'chase', time: 'sunset', motionBlur: 0.8,
-  quality: 'high', resolution: 1, dynamic: true, cap: 'off', shadows: 'high', reflections: true,
+  quality: handheld() ? 'medium' : 'high', resolution: 1, dynamic: true, cap: 'off', shadows: handheld() ? 'low' : 'high', reflections: true,
   fov: 56, shake: 1, speedEffects: 1, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-  sensitivity: 1, deadZone: 0.1, master: 0.8, engine: 0.8, effects: 0.8, traffic: 0.8, interface: 0.6, muted: false,
+  sensitivity: 1, deadZone: 0.1, rumble: true, master: 0.8, engine: 0.8, effects: 0.8, traffic: 0.8, interface: 0.6, muted: false,
   units: 'kmh', hud: 'full', hudScale: 1, cues: true, goals: true, contrast: 'soft',
 });
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {

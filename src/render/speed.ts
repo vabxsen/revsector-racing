@@ -37,8 +37,8 @@ export function createSpeedBlur(): ShaderPass {
           if(span>.0012){
             // One bright pixel must not come back as a row of dots: brightness is weighed down while averaging, the soft
             // rim of the player's own car is left out, and long streaks get more samples.
-            float j=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uFrame,vec2(.06711056,.00583715)))), n=floor(clamp(span*420.,10.,30.)), w=1./(1.+max(c.r,max(c.g,c.b))); c*=w;
-            for(int i=0;i<30;i++){ if(float(i)>=n) break; vec4 s=texture2D(tDiffuse,vU+d*((float(i)+j)/n-.5)); s.rgb=min(s.rgb,vec3(24.)); float k=(1.-smoothstep(.6,.9,s.a))/(1.+max(s.r,max(s.g,s.b))); c+=s.rgb*k; w+=k; }
+            float j=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uFrame,vec2(.06711056,.00583715)))), n=floor(clamp(span*900.,12.,36.)), w=1./(1.+max(c.r,max(c.g,c.b))); c*=w;
+            for(int i=0;i<36;i++){ if(float(i)>=n) break; vec4 s=texture2D(tDiffuse,vU+d*((float(i)+j)/n-.5)); s.rgb=min(s.rgb,vec3(24.)); float k=(1.-smoothstep(.6,.9,s.a))/(1.+max(s.r,max(s.g,s.b))); c+=s.rgb*k; w+=k; }
             c/=w;
           }
         }

@@ -39,7 +39,7 @@ export interface ViewStats { scale: number; width: number; height: number; calls
 /** Seconds the shutter is open. Longer than a film camera's, because a game picture is smaller than the world. */
 const SHUTTER = 0.027;
 /** Traffic on our side keeps up with a good part of our speed, oncoming traffic with none of it. */
-const FLOW_TRAFFIC = '(vRoad.x<-10.6?0.:.58)';
+const FLOW_TRAFFIC = '(vRoad.x<-10.6?.3:.76)';
 
 export class WebGLUnavailable extends Error {}
 
@@ -58,6 +58,8 @@ export class View {
   shot: Shot | null = null;
   /** How far the menu has turned the front left wheel, radians. */
   roll = 0;
+  /** How fast time runs, 1 normally. Slow motion has a short shutter. */
+  pace = 1;
   settings: ViewSettings;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private readonly blur: ShaderPass = createSpeedBlur(); private hdr: THREE.DataTexture | null = null;
   private readonly effects = createEffects(); private readonly air = createAir(); private readonly move = new THREE.Vector3(); private frames = 0;
@@ -95,7 +97,7 @@ export class View {
     this.world = createRoadWorld3D(road, wall, this.quality);
     this.cars = createTrafficCars({ sedan, suv, van, m4, coupe, classic, ...Object.fromEntries((await more).map((m, i) => [extra[i]!, m])) }, this.sun, this.lampShadows);
     const first = createHeroCar(hero, CARS[car]); first.setLook(this.looks(car)); this.heroes.set(car, first); this.loading.set(car, Promise.resolve());
-    scene.add(createSky(), createWater(), this.world.group, this.lampShadows.mesh, this.cars.group, this.effects.mesh, this.air.mesh); setFlow(this.cars.group, FLOW_TRAFFIC); setFlow(this.world.group, '0.'); setFlow(scene, null);
+    scene.add(createSky(), createWater(), this.world.group, this.lampShadows.mesh, this.cars.group, this.effects.mesh, this.air.mesh); setFlow(this.cars.group, FLOW_TRAFFIC); setFlow(this.world.group, '0.'); setFlow(scene, null); { const m = this.effects.mesh.material as THREE.Material; m.blendSrcAlpha = THREE.OneFactor; } // Sparks and glass stay sharp in the motion blur.
     this.setTime(); this.show(car);
     this.applyQuality();
   }
@@ -110,8 +112,11 @@ export class View {
   private bloomPower(): void { if (this.bloom) this.bloom.strength = TIMES[this.settings.time].bloom; }
   /** Reddens the edges of the picture for a moment. */
   hit(power: number): void { this.hurt = Math.max(this.hurt, power); }
-  /** Sparks from the side that touched something. */
-  sparks(game: Game, side: number, power: number): void { const p = game.player, b = p.spec.body; this.tmp.set(p.pose.pos.x + p.right.x * side * b.halfWidth, p.pose.pos.y - 0.1, p.pose.pos.z + p.right.z * side * b.halfWidth); this.effects.sparks(this.tmp, new THREE.Vector3(p.velocity.x, p.velocity.y, p.velocity.z), Math.min(26, Math.round(4 + power * 5))); }
+  /** What flies off the car where it was touched. `at` is on the car: to the right and forwards, m. */
+  strike(game: Game, at: { x: number; z: number }, power: number, crash: boolean): void {
+    const p = game.player, r = p.right, w = p.fwd, l = Math.hypot(at.x, at.z * 0.35) || 1; this.tmp.set(p.pose.pos.x + r.x * at.x + w.x * at.z, p.pose.pos.y + 0.05, p.pose.pos.z + r.z * at.x + w.z * at.z);
+    this.effects.burst(this.tmp, new THREE.Vector3(p.velocity.x, p.velocity.y, p.velocity.z), new THREE.Vector3((r.x * at.x + w.x * at.z * 0.35) / -l, 0.1, (r.z * at.x + w.z * at.z * 0.35) / -l), power, crash); if (crash && game.options.mode === 'cutup') this.rig.crash(Math.sign(at.x) || 1);
+  }
 
   /** Fetches and compiles a car once. It stays hidden until the game drives it. */
   loadCar(id: CarId): Promise<void> {
@@ -191,7 +196,8 @@ export class View {
 
   resize(): void {
     const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), q = this.quality;
-    const ratio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio) * this.settings.resolution * this.stats.scale;
+    // The ceiling is meant for a computer screen. A small, very sharp one, such as a phone, may use more of its pixels for the same work.
+    const ratio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio * Math.min(2, Math.max(1, Math.sqrt(1.3e6 / Math.max(1, w * h))))) * this.settings.resolution * this.stats.scale;
     this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(ratio); this.composer.setSize(w, h);
     this.rig.camera.aspect = w / h; this.rig.camera.updateProjectionMatrix();
@@ -261,7 +267,7 @@ export class View {
   private streak(game: Game, dt: number): void {
     const u = this.blur.uniforms as Record<string, { value: never }>, set = (k: string, v: unknown): void => { u[k]!.value = v as never; }, cam = this.rig.camera, driving = game.phase === 'running' && !this.shot && !this.menu && (!this.override || this.override.moving === true), o = this.settings;
     this.hurt *= Math.exp(-dt * 2.2); const calm = o.reducedMotion ? 0 : 1, v = game.player.velocity, fast = driving ? clamp((game.player.speed - 5) / 20, 0, 1) * calm : 0;
-    this.move.set(v.x, v.y, v.z).multiplyScalar(-SHUTTER * fast * o.motionBlur); this.frames = (this.frames + 1) % 64;
+    this.move.set(v.x, v.y, v.z).multiplyScalar(-SHUTTER * fast * o.motionBlur * this.pace); this.frames = (this.frames + 1) % 64;
     this.air.set(cam.position, this.tmp.set(v.x, v.y, v.z).multiplyScalar(-SHUTTER), clamp((game.player.speed - 28) / 45, 0, 1) * 0.3 * o.speedEffects * calm * (driving ? 1 : 0), shared.uTimeOfDay.value);
     set('uHit', driving ? this.hurt * calm : 0); set('uEdge', clamp((game.player.speed - 30) / 55, 0, 1) * 0.26 * o.speedEffects * (driving ? calm : 0)); this.blur.enabled = this.move.lengthSq() > 1e-4 || (driving && this.hurt > 0.01); if (!this.blur.enabled) return;
     // The vanishing point is where the car is really going, not where the nose points.

@@ -24,6 +24,7 @@ import { SplitClock } from './splits';
 import { keyName } from './input/bindings';
 import { clock, el, points } from './ui/dom';
 import { Hud } from './ui/hud';
+import { touchPads } from './ui/touch';
 import { CAMERAS, Screens } from './ui/screens/index';
 import type { ScreenName, Stage } from './ui/screens/index';
 import { Loading, fault } from './ui/screens/fault';
@@ -55,12 +56,12 @@ async function boot(): Promise<void> {
 
   const live = (): boolean => game.phase === 'running' && !paused && !bench.active;
   const sync = (): void => { controls.driving = live(); audio.duck(paused); hud.root.classList.toggle('off', paused); if (paused || game.phase !== 'running') controls.release(); };
-  const apply = (): void => { view.apply({ ...s, dynamic: s.dynamic && !bench.active }); hud.apply(s); document.documentElement.classList.toggle('calm', s.reducedMotion); view.rig.mode = s.camera; controls.sensitivity = s.sensitivity; controls.deadZone = s.deadZone; audio.setLevels(s); store.save(); };
+  const apply = (): void => { view.apply({ ...s, dynamic: s.dynamic && !bench.active }); hud.apply(s); document.documentElement.classList.toggle('calm', s.reducedMotion); view.rig.mode = s.camera; controls.sensitivity = s.sensitivity; controls.deadZone = s.deadZone; controls.rumble = s.rumble; audio.setLevels(s); store.save(); };
   /** Changes scene behind a short fade. The slow parts of the change happen while the screen is dark. */
   const cut = (f: () => void): void => { shade.classList.add('on'); setTimeout(() => { f(); setTimeout(() => shade.classList.remove('on'), 60); }, s.reducedMotion ? 0 : 170); };
   /** The model and the engine sound of a car. */
   const ready = (id: typeof s.car): Promise<unknown> => view.loadCar(id);
-  const driveHint = (): string => { const k = store.keys, n = (x: 'throttle' | 'brake' | 'left' | 'right' | 'camera'): string => keyName(k[x][0]!); return document.documentElement.dataset.input === 'pad' ? 'Right trigger to accelerate, left stick to steer' : `${n('throttle')} accelerate, ${n('brake')} brake, ${n('left')} ${n('right')} steer, ${n('camera')} camera`; };
+  const driveHint = (): string => { if (document.documentElement.classList.contains('touch')) return ''; const k = store.keys, n = (x: 'throttle' | 'brake' | 'left' | 'right' | 'camera'): string => keyName(k[x][0]!); return document.documentElement.dataset.input === 'pad' ? 'Right trigger to accelerate, left stick to steer' : `${n('throttle')} accelerate, ${n('brake')} brake, ${n('left')} ${n('right')} steer, ${n('camera')} camera`; };
   let starting = false;
   const start = (): void => {
     if (starting) return; starting = true; staged++; (document.activeElement as HTMLElement | null)?.blur(); audio.unlock();
@@ -99,7 +100,7 @@ async function boot(): Promise<void> {
     else if (a === 'camera') { let i = (CAMERAS.findIndex(([m]) => m === s.camera) + 1) % CAMERAS.length; if (CAMERAS[i]![0] === 'cockpit' && !game.player.spec.cockpit) i = (i + 1) % CAMERAS.length; s.camera = CAMERAS[i]![0]; apply(); view.snap(); hud.announce(CAMERAS[i]![1], false, 1); }
     else if (a === 'recover') { game.recover(); view.snap(); }
   };
-  controls.onAction = act; controls.onPadLost = () => pause('The gamepad disconnected. Reconnect it, or carry on with the keyboard.');
+  controls.onAction = act; hud.root.append(touchPads(controls, act)); controls.onPadLost = () => pause('The gamepad disconnected. Reconnect it, or carry on with the keyboard.');
   // Enter works even when nothing has the focus, as after a click on the background.
   addEventListener('keydown', (e) => { if (e.code === 'Enter' && !e.repeat && !live() && !bench.active && (document.activeElement === document.body || !document.activeElement)) screens.root.querySelector<HTMLElement>('[role=alertdialog] [data-first], [data-first]')?.click(); });
   addEventListener('resize', () => view.resize()); addEventListener('blur', () => controls.release());
@@ -108,12 +109,12 @@ async function boot(): Promise<void> {
   canvas.addEventListener('webglcontextrestored', () => { lost = false; view.resize(); });
 
   const handle = (e: GameEvent): void => {
-    if (e.type === 'impact') { audio.impact(e.intensity, e.side); view.rig.impact(e.intensity * 1.6); view.sparks(game, e.side, e.intensity); view.hit(Math.min(1, e.intensity / 7)); }
+    if (e.type === 'impact') { const k = Math.min(1, e.intensity / 6); controls.shake(0.35 + k * 0.65, 0.3 + k * 0.7, e.crash ? 520 : 160); audio.impact(e.intensity, e.side, e.crash); view.rig.impact(e.intensity * 1.6); view.strike(game, e.at, e.intensity, e.crash); view.hit(Math.min(1, e.intensity / 7) * (e.crash ? 1 : 0.6)); }
     else if (bench.active) return;
     else if (e.type === 'pass') { hud.award(e.award); audio.cue(e.award.chain); audio.whoosh(e.award.side, e.award.closing, e.award.gap); view.rig.gust(e.award.side, e.award.closing, e.award.gap); log.pass(e.award, s.assist === 'raw'); check(); }
-    else if (e.type === 'over') { const beaten = store.record({ ...game.summary(), score: e.run.score, passes: e.run.passes, bestChain: e.run.chain }); const g = book(e.reason, { score: e.run.score, passes: e.run.passes, chain: e.run.chain, secs: e.run.time, metres: e.run.distance }); hud.over(e.run, e.reason, beaten.score, g); cheer(g); view.hit(e.reason === 'crash' ? 1 : 0); }
+    else if (e.type === 'over') { const beaten = store.record({ ...game.summary(), score: e.run.score, passes: e.run.passes, bestChain: e.run.chain }); const g = book(e.reason, { score: e.run.score, passes: e.run.passes, chain: e.run.chain, secs: e.run.time, metres: e.run.distance }); hud.over(e.run, e.reason, beaten.score, g); cheer(g); if (e.reason === 'crash') { view.hit(1); if (!s.reducedMotion) slow = SLOW; } }
     else if (e.type === 'tap') { if (e.lost) hud.announce(`Contact, −${points(e.lost)}`, true, 1.2); }
-    else if (e.type === 'recover') { view.snap(); if (s.mode !== 'cutup') hud.announce(e.penalty ? `Recovered, +${e.penalty} s` : 'Recovered'); }
+    else if (e.type === 'recover') { view.snap(); slow = 0; if (s.mode !== 'cutup') hud.announce(e.penalty ? `Recovered, +${e.penalty} s` : 'Recovered'); }
     else if (e.type === 'checkpoint') hud.announce(`${e.index} of 5 checkpoints`);
     else if (e.type === 'lap') hud.announce(`Lap ${e.lap}`);
     else if (e.type === 'finish') { splits.add(game.progress, game.time + game.penalty); const r = e.result; addGain(session, book('finished', { score: r.score, passes: r.passes, chain: r.bestChain, secs: r.time, metres: r.distance })); if (session.done.length || session.rewards.length) audio.ui('win'); results(r); }
@@ -123,7 +124,9 @@ async function boot(): Promise<void> {
   /** Gantries, flyovers and tunnel mouths are heard as they go over. */
   let spanAt = 0; const spans = (): void => { const s = game.s, moved = s - spanAt; if (moved > 0 && moved < 30) for (const [x, power] of SPANS) if (x > spanAt && x <= s) audio.under(game.player.speed, power); spanAt = s; };
   const draw = (dt: number, sim: number): void => { if (!lost) view.render(game, alpha, dt, sim); };
-  let steps = 0, held = 0, drawn = 0;
+  /** The moment of a crash stretches: time drops to a fifth, then runs back up. Seconds left of it. */
+  const SLOW = 1.15; let slow = 0; const pace = (dt: number): number => { if (slow <= 0 || game.downed <= 0) { slow = 0; return 1; } slow -= dt; const t = 1 - Math.max(0, slow) / SLOW; return 0.2 + 0.8 * Math.max(0, (t - 0.45) / 0.55) ** 2; };
+  let steps = 0, held = 0, drawn = 0, rate = 1;
   const frame = (now: number): void => {
     // The frame limit skips drawing, never simulated time.
     if (s.cap !== 'off' && !bench.active) { const gap = 1000 / Number(s.cap); if (now - drawn < gap - 1) { requestAnimationFrame(frame); return; } drawn = now - drawn > gap * 2 ? now : drawn + gap; }
@@ -131,16 +134,19 @@ async function boot(): Promise<void> {
     const dt = Math.max(0, (now - last) / 1000); last = Math.max(last, now); const t0 = performance.now();
     controls.poll(); input.poll(now, dt); view.rig.lookBack = controls.lookBack && live();
     if (!paused) {
-      alpha = loop.advance(dt, () => { if (bench.active) bench.tick(); game.tick(bench.active ? bench.input : controls.drive); }); steps = loop.steps;
+      rate = pace(dt); audio.slow(1 - rate); view.pace = rate; const was = game.downed;
+      alpha = loop.advance(dt * rate, () => { if (bench.active) bench.tick(); game.tick(bench.active ? bench.input : controls.drive); }); steps = loop.steps;
       for (const e of game.events) handle(e); game.events.length = 0;
+      // The next run is a new shot: a quick dip to dark hides the jump, and the camera starts fresh.
+      if (was > 0.16 && game.downed <= 0.16 && game.downed > 0) shade.classList.add('on'); else if (was > 0 && game.downed <= 0) { view.snap(); shade.classList.remove('on'); }
       if (game.phase === 'running' && !bench.active) {
         held = game.player.speed < 1.2 && controls.drive.throttle > 0.5 ? held + dt : 0;
         if (held > 2) { held = 0; hud.announce(`Press ${document.documentElement.dataset.input === 'pad' ? 'X' : keyName(store.keys.recover[0]!)} to get back on the road`); }
-        if (s.mode === 'sprint') splits.add(game.progress, game.time + game.penalty); hud.update(game, dt, store.best(), controls.drive); joints(); spans();
+        if (s.mode === 'sprint') splits.add(game.progress, game.time + game.penalty); hud.update(game, dt, store.best(), controls.drive); if (game.scraping > 3 && game.downed <= 0) controls.shake(0.12, 0.42, 90); joints(); spans();
         log.sample(dt, { speed: game.player.speed, progress: game.progress, score: game.scorer.score, cutup: s.mode === 'cutup', night: s.time === 'night', out: game.downed > 0 }); checkAt += dt; if (checkAt > 0.5) check();
       }
     }
-    draw(dt, paused ? 0 : Math.min(dt, 0.1));
+    draw(dt, paused ? 0 : Math.min(dt, 0.1) * rate);
     audio.update(game, Math.min(dt, 0.1), game.phase === 'running', s.camera === 'cockpit' && !!game.player.spec.cockpit && !view.menu && !view.shot); cpu = performance.now() - t0;
     if (bench.active) bench.frame(dt, cpu, loop.dropped);
     diagnostics.update(now, dt, cpu, steps, loop.dropped, game, view, audio.nodes); requestAnimationFrame(frame);
